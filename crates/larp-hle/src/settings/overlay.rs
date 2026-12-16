@@ -406,6 +406,10 @@ impl OverlayHost for OverlaySettings {
     fn poll_bundle_toast(&mut self) -> Option<BundleNotice> {
         larp_gpu::bug_bundle::take_notice()
     }
+
+    fn poll_nr_toast(&mut self) -> Option<bool> {
+        super::menu::take_nr_toast()
+    }
 }
 
 fn refresh_hz() -> u16 {

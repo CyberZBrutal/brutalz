@@ -21,6 +21,8 @@ pub const UNDONE_SECONDS: f64 = 2.5;
 pub const FLASH_DECAY_S: f64 = 0.35;
 pub const FLASH_CUTOFF_S: f64 = 1.2;
 pub const FAILED_SECONDS: f64 = 4.0;
+/// How long the toast for the DLSS 5 hotkey (F3) stays (larp-brutal).
+pub const NR_TOAST_SECONDS: f64 = 2.5;
 pub const DELTA_SETTLE_S: f64 = 1.0;
 const HIT_HISTORY: usize = 3;
 const UNDO_MAX: usize = Conflict::ALL.len();
@@ -470,6 +472,9 @@ impl OverlayShell {
             host.trigger_toast(ToastKind::BootHint);
         }
         self.poll_bundle(t, host);
+        if let Some(on) = host.poll_nr_toast() {
+            self.notify(ToastKind::NeuralRendering(on), NR_TOAST_SECONDS, t, host);
+        }
         self.hint.tick(t);
         self.notice.tick(t);
         if !self.notice.shown(t) {

@@ -30,6 +30,20 @@ pub const FIRST_PERSON: u32 = 0x200;
 pub const RESET: u32 = 0x400;
 /// Every option of the tab back to its default, asked first (Y on a pad, F).
 pub const RESET_ALL: u32 = 0x800;
+/// Not the menu's: F3 switches DLSS 5 neural rendering (`neural_rendering`), menu open or not (larp-brutal).
+pub const NEURAL_RENDERING: u32 = 0x1000;
+
+/// The last F3 switch of neural rendering, for the overlay's toast: 0 none, 1 off, 2 on.
+static NR_TOAST: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// The state F3 last switched neural rendering to, once (the overlay's toast).
+pub fn take_nr_toast() -> Option<bool> {
+    match NR_TOAST.swap(0, std::sync::atomic::Ordering::AcqRel) {
+        1 => Some(false),
+        2 => Some(true),
+        _ => None,
+    }
+}
 
 static FULL_ASKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -472,6 +486,18 @@ pub(super) fn step(s: &mut State, held: u32, anything: bool, raw_vks: &[u8]) -> 
     {
         // Its choices are off, on.
         change(s, o, Some(usize::from(!crate::firstperson::on())));
+        if s.menu.open {
+            show(s);
+        }
+    }
+    if pressed & NEURAL_RENDERING != 0
+        && let Some(o) = s.opts.iter().position(|o| o.def.target == Target::NeuralRendering)
+    {
+        // Its choices are off, on.
+        let on = !larp_gpu::dlss::nr::asked();
+        change(s, o, Some(usize::from(on)));
+        tracing::info!(on, "DLSS 5 neural rendering: switched by F3");
+        NR_TOAST.store(if on { 2 } else { 1 }, std::sync::atomic::Ordering::Release);
         if s.menu.open {
             show(s);
         }

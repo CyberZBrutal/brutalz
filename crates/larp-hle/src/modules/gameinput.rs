@@ -719,12 +719,13 @@ fn overlay_input(pads: &mut [Option<PadState>; PADS], keys: &mut Vec<KeyState>) 
 
 fn menu_held(pads: &[Option<PadState>; PADS], keys: &[KeyState], overlay: bool, legacy_open: bool) -> u32 {
     use crate::settings as menu;
-    // Virtual keys: F10, F7, the arrows, Enter, Escape, Tab, Page Up, Page Down,
-    // Q and E (the tabs of the new look), Space and F (back to the default:
-    // the row, the tab).
-    const KEYS: [(u8, u32); 15] = [
+    // Virtual keys: F10, F7, F3 (DLSS 5, larp-brutal), the arrows, Enter, Escape,
+    // Tab, Page Up, Page Down, Q and E (the tabs of the new look), Space and F
+    // (back to the default: the row, the tab).
+    const KEYS: [(u8, u32); 16] = [
         (0x79, menu::TOGGLE),
         (0x76, menu::FIRST_PERSON),
+        (0x72, menu::NEURAL_RENDERING),
         (0x26, menu::UP),
         (0x28, menu::DOWN),
         (0x25, menu::LEFT),

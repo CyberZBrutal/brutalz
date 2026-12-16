@@ -35,6 +35,8 @@ pub enum ToastKind {
     SaveFailed(SettingId),
     BundleCapturing,
     Bundle(BundleNotice),
+    /// F3 switched DLSS 5 neural rendering on (true) or off (larp-brutal).
+    NeuralRendering(bool),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -88,6 +90,11 @@ pub trait OverlayHost {
 
     /// How the bundle last asked for ended, once it has; `None` while it is still being made.
     fn poll_bundle_toast(&mut self) -> Option<BundleNotice> {
+        None
+    }
+
+    /// The state a hotkey last switched DLSS 5 neural rendering to, once; `None` if it has not since.
+    fn poll_nr_toast(&mut self) -> Option<bool> {
         None
     }
 }

@@ -34,8 +34,8 @@ use larp_game::settings::{BLOCK_SIZE, Kind, Page, SETTINGS, Setting, Target, Whe
 use larp_gpu::overlay::ingame;
 
 pub use menu::{
-    BACK, CONFIRM, DOWN, FIRST_PERSON, LEFT, NEXT_PAGE, PREV_PAGE, RESET, RESET_ALL, RIGHT, TOGGLE, UP, from_pad, input,
-    full_asked, input_with_keys, is_open, open_asked_full,
+    BACK, CONFIRM, DOWN, FIRST_PERSON, LEFT, NEURAL_RENDERING, NEXT_PAGE, PREV_PAGE, RESET, RESET_ALL, RIGHT, TOGGLE, UP, from_pad, input,
+    full_asked, input_with_keys, is_open, open_asked_full, take_nr_toast,
 };
 pub use overlay::{OverlaySettings, overlay_boot};
 

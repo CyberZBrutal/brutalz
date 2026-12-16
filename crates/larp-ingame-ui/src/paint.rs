@@ -1438,6 +1438,9 @@ fn hint_toast(p: &mut Painter, v: &View, lane: ToastLane) {
 fn notice_toast(p: &mut Painter, v: &View, lane: ToastLane) {
     let msg: Line<96> = match (v.notice_kind, v.fixed.get(0), v.fixed.len()) {
         (ToastKind::Undone, _, _) => Line::format(format_args!("Auto-Fix undone")),
+        (ToastKind::NeuralRendering(on), _, _) => {
+            Line::format(format_args!("DLSS 5 Neural Rendering {}", if on { "on" } else { "off" }))
+        }
         (ToastKind::BundleCapturing, _, _) => Line::format(format_args!("Capturing bug bundle...")),
         (ToastKind::Bundle(n), _, _) if n.is_saved() && n.in_default_folder() => {
             Line::format(format_args!("Saved {}/{}", bundle::FOLDER, n.name()))
