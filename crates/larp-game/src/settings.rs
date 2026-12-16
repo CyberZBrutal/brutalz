@@ -72,6 +72,12 @@ pub enum Target {
     /// Display language for the layer's menu, overlay and advisor
     /// (`larp_core::i18n`): index into `LANGUAGE_TAGS`, or `None` for auto.
     Language,
+    /// DLSS 5 neural rendering on the finished picture
+    /// (`larp_gpu::dlss::nr`, experimental, from VODKA): 0 off, 1 on.
+    NeuralRendering,
+    /// The size its model works at, each side as a part of the picture's
+    /// (`larp_gpu::dlss::nr::ask_scale`): 1, 0.75, 0.5 or 0.25.
+    NeuralRenderingScale,
     /// A size, two u32 fields of the title's settings block: the width at
     /// `width_at`, the height at `height_at`. Its choices' values are
     /// [`size`]'s.
@@ -107,6 +113,8 @@ impl Target {
             Target::NvapiCvv => Some("off"),
             Target::Language => Some("auto"),
             Target::FirstPerson => Some("off"),
+            Target::NeuralRendering => Some("off"),
+            Target::NeuralRenderingScale => Some("100%"),
         }
     }
 
@@ -132,7 +140,9 @@ impl Target {
             | Target::HdrTonemap { .. }
             | Target::NvapiCvv
             | Target::FirstPerson
-            | Target::Language => false,
+            | Target::Language
+            | Target::NeuralRendering
+            | Target::NeuralRenderingScale => false,
         }
     }
 }
@@ -509,6 +519,26 @@ pub const SETTINGS: &[Setting] = &[
         ],
         when: When::Now,
         env: Some("LARP_TEXTURE_BIAS"),
+    },
+    Setting {
+        key: "neural_rendering",
+        page: Page::Picture,
+        label: "Neural Rendering (DLSS 5)",
+        about: "Experimental, off by default. Needs DLSS upscaling. RTX 50 uses NVIDIA-signed NGX (dlss\\nvngx_dlssnr.dll); RTX 20/30/40 use the hash-pinned openNR build in dlss-nr-compat\\. From VODKA.",
+        target: Target::NeuralRendering,
+        choices: SWITCH,
+        when: When::Now,
+        env: None,
+    },
+    Setting {
+        key: "neural_rendering_scale",
+        page: Page::Picture,
+        label: "Neural Rendering resolution",
+        about: "The model's working size. Lower settings cut GPU work and fine detail; the display resolution stays the same.",
+        target: Target::NeuralRenderingScale,
+        choices: &[c("100%", 1.0), c("75%", 0.75), c("50%", 0.5), c("25%", 0.25)],
+        when: When::Now,
+        env: None,
     },
     Setting {
         key: "nvapi_cvv",

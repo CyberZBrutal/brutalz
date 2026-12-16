@@ -53,6 +53,7 @@ use windows::Win32::Graphics::Direct3D12::ID3D12Resource;
 use windows::core::Interface;
 
 use crate::object::This;
+pub mod nr;
 
 /// The title's upscaler is answered by DLSS or FSR where the host has one
 /// (checked when the title loads; with neither, the title keeps its own).
@@ -900,6 +901,10 @@ pub(crate) struct Ngx {
     negate_jitter: bool,
     rr: bool,
     rr_preset: u32,
+    /// The folders NGX searches after the program's own, for neural
+    /// rendering's signature checks (`crate::dlss::nr`).
+    pub(crate) model_dir: Option<String>,
+    pub(crate) extra_dirs: Vec<String>,
 }
 
 // SAFETY: function pointers into the core, and plain values.
@@ -1281,6 +1286,8 @@ fn prepare_ngx() -> Result<String, String> {
         negate_jitter,
         rr: rr_why.is_none(),
         rr_preset,
+        model_dir: model.clone(),
+        extra_dirs: latewarp.iter().cloned().collect(),
     });
     Ok(format!(
         "NGX core {core}, model folder {}, preset {}, parameter maps with {}{}; {}",

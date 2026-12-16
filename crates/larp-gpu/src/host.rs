@@ -13066,6 +13066,42 @@ impl Host {
         }
     }
 
+    /// The adapter's description, for neural rendering (`crate::dlss::nr`, from VODKA).
+    pub(crate) fn nr_adapter(&self) -> Option<DXGI_ADAPTER_DESC1> {
+        // SAFETY: a live DXGI adapter, queried once when NR is requested.
+        unsafe { self.adapter.as_ref()?.GetDesc1() }.ok()
+    }
+
+    /// [`Host::run_own`] for a list of the layer's that reads the picture
+    /// the title presents and what the title's lists made for it (on
+    /// either host queue), and writes only private textures (`crate::dlss::nr`,
+    /// from VODKA). The graphics queue goes behind every compute flight in the
+    /// air first, and the list is marked as a send of the layer's, so that
+    /// every compute queue submission from here on goes behind it
+    /// ([`Host::graphics_send`], [`Host::sends_signal`]). Under the
+    /// submission lock, as the layer's other sends are.
+    pub(crate) fn run_own_over_picture(
+        &self,
+        list: &ID3D12GraphicsCommandList,
+        fence: &ID3D12Fence,
+        value: u64,
+    ) -> windows::core::Result<()> {
+        let locking = crate::submitzones::within(crate::submitzones::Kind::Lock);
+        let _submitted = self.submitted.lock().unwrap_or_else(|e| e.into_inner());
+        drop(locking);
+        self.graphics_send(crate::queues::SEND_LAYER_PASSES, |_| false);
+        match self.run_own(list, fence, value) {
+            OwnRun::Submitted => Ok(()),
+            OwnRun::NotSubmitted(e) | OwnRun::SignalFailed(e) => Err(e),
+        }
+    }
+
+    /// Graphics queue timestamp frequency in Hz for GPU timing passes (`crate::dlss::nr`).
+    pub(crate) fn graphics_timestamp_frequency(&self) -> Option<u64> {
+        // SAFETY: live graphics command queue.
+        unsafe { self.queues[crate::queues::GRAPHICS].GetTimestampFrequency().ok() }.filter(|&f| f > 0)
+    }
+
     /// Sends `list`, a closed list of ours (the present's copy), as a
     /// flight ([`late`]): not waited for, settled with the
     /// others. The caller keeps the list and does not reset it before the
@@ -20756,6 +20792,11 @@ impl Host {
         if (p.width, p.height, p.format) != (width, height, format) {
             self.resize_presenter(p, width, height, format, frame)?;
         }
+        // Neural rendering (DLSS 5, `crate::dlss::nr`, from VODKA) on the
+        // finished picture, before generation reads it. The title keeps its
+        // own image and history; frames are made from the enhanced one.
+        let enhanced = crate::dlss::nr::present(self, shown, [own.0, own.1], format);
+        let shown = enhanced.as_deref().unwrap_or(shown);
         // Frame generation shows the frame itself, behind the frames it
         // generates before it, unless the frame is read back at once.
         let shots = read_now(frame);
@@ -20783,7 +20824,7 @@ impl Host {
             p.meter.frame(p.hwnd);
             return Some(false);
         }
-        self.present_plain(p, shown, &over, frame, (whole, shots), (streamline, xefg))
+        self.present_plain(p, shown, enhanced.as_ref(), &over, frame, (whole, shots), (streamline, xefg))
     }
 
     #[inline(never)]
@@ -20791,6 +20832,7 @@ impl Host {
         &self,
         p: &mut Presenter,
         shown: &crate::resource::HostTexture,
+        enhanced: Option<&std::sync::Arc<crate::resource::HostTexture>>,
         over: &[PresentPlane<'_>],
         frame: u64,
         (whole, shots): (bool, crate::hdrshot::Reads),
@@ -20842,6 +20884,10 @@ impl Host {
                 None => &p.copy,
             };
             copy.reset();
+            // Neural rendering's picture lives until this copy has run.
+            if let Some(scene) = enhanced {
+                copy.hold(Box::new(scene.clone()));
+            }
             copy.mark_work();
             let list = &copy.list;
             // Its card time under its own name; it goes with the

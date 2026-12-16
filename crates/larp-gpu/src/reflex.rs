@@ -2149,3 +2149,43 @@ mod tests {
         assert!(!parse_sleep_enabled(Some(" no ")));
     }
 }
+
+/// NVAPI's one export, which takes a function's number and returns the
+/// function or null.
+pub(crate) type NvQuery = unsafe extern "C" fn(u32) -> *mut std::ffi::c_void;
+
+/// NVAPI (`nvapi64.dll`), loaded and initialised: its export, for neural
+/// rendering's driver check (`crate::dlss::nr`, from VODKA). `Err` where the
+/// library or its driver is not there.
+pub(crate) fn interface() -> Result<NvQuery, String> {
+    static QUERY: std::sync::OnceLock<Result<NvQuery, String>> = std::sync::OnceLock::new();
+    QUERY
+        .get_or_init(|| {
+            use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
+            let name: Vec<u16> = "nvapi64.dll\0".encode_utf16().collect();
+            // SAFETY: a terminated name.
+            let module = unsafe { LoadLibraryW(name.as_ptr()) };
+            if module.is_null() {
+                return Err("no nvapi64.dll: the card's driver is not NVIDIA's".into());
+            }
+            // SAFETY: a loaded module and a terminated name.
+            let query = unsafe { GetProcAddress(module, c"nvapi_QueryInterface".as_ptr().cast()) }
+                .ok_or("nvapi64.dll has no nvapi_QueryInterface")?;
+            // SAFETY: the export is of that signature.
+            let query: NvQuery = unsafe { std::mem::transmute(query) };
+            // SAFETY: as above.
+            let initialize = unsafe { query(INITIALIZE) };
+            if initialize.is_null() {
+                return Err("NVAPI has no NvAPI_Initialize".into());
+            }
+            // SAFETY: NVAPI's initialisation, which takes nothing (idempotent).
+            let status = unsafe {
+                std::mem::transmute::<*mut std::ffi::c_void, unsafe extern "C" fn() -> i32>(initialize)()
+            };
+            if status != 0 {
+                return Err(format!("NvAPI_Initialize: status {status}"));
+            }
+            Ok(query)
+        })
+        .clone()
+}

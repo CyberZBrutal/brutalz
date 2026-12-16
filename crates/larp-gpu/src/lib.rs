@@ -60,6 +60,7 @@ pub mod tableslots;
 pub mod bvh;
 pub mod dlss;
 pub mod dlssfg;
+mod signcheck;
 mod present_queue;
 mod gbuffer;
 mod rrdecode;

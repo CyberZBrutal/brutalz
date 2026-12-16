@@ -942,6 +942,10 @@ struct Inputs {
     vectors_at_output: bool,
     camera: Option<Camera>,
     late_input: Option<framewarp::Input>,
+    /// Which dispatch this is, while neural rendering wants inputs (0 otherwise).
+    serial: u64,
+    /// Neural rendering's epoch when these were gathered (`crate::dlss::nr::epoch`).
+    nr_epoch: u64,
 }
 
 static COPIES: Mutex<VecDeque<Arc<InputCopies>>> = Mutex::new(VecDeque::new());
@@ -961,6 +965,65 @@ static PENDING_ANY: AtomicBool = AtomicBool::new(false);
 /// The last submitted dispatch, until present. `Some(None)` is an explicit
 /// miss: a recovery before that same present cannot reuse pre-miss history.
 static SUBMITTED: Mutex<Option<Option<Inputs>>> = Mutex::new(None);
+
+/// What neural rendering ([`crate::dlss::nr`]) reads of the frame the title
+/// presents next (from VODKA).
+pub(crate) struct NrInputs {
+    pub(crate) depth: ID3D12Resource,
+    pub(crate) vectors: ID3D12Resource,
+    /// The part of the depth texture the frame uses.
+    pub(crate) render: [u32; 2],
+    /// The part of the motion vector texture the frame uses.
+    pub(crate) vectors_size: [u32; 2],
+    pub(crate) vectors_scale: [f32; 2],
+    pub(crate) reset: bool,
+    pub(crate) depth_inverted: bool,
+    /// Which dispatch they are of ([`Inputs::serial`]).
+    pub(crate) serial: u64,
+    /// The share of the copies: kept until the list that names them has
+    /// run, or the pool writes them again.
+    pub(crate) hold: Box<dyn std::any::Any + Send>,
+}
+
+/// The inputs of the last frame submitted, for neural rendering, which
+/// runs at the present before any generator or Frame Warp: left where they
+/// are for a generator or warp that takes them at the same present, and
+/// taken where none will. Our copies rest in [`INPUT_REST`] between lists.
+pub(crate) fn peek_for_nr(epoch: u64) -> Option<NrInputs> {
+    let taken_later = crate::xefg::presents()
+        || wanted().1 != 0
+        || generated_each() != 0
+        || crate::slfg::live()
+        || framewarp::wanted();
+    let mut submitted = held(&SUBMITTED);
+    let result = submitted.as_ref().and_then(Option::as_ref).and_then(|i| {
+        if i.nr_epoch != epoch {
+            return None;
+        }
+        Some(NrInputs {
+            depth: i.copies.depth.clone(),
+            vectors: i.copies.vectors.clone(),
+            render: i.render,
+            vectors_size: i.vectors_size,
+            vectors_scale: i.vectors_scale,
+            reset: i.reset,
+            depth_inverted: i.depth_inverted,
+            serial: i.serial,
+            hold: Box::new(i.copies.clone()),
+        })
+    });
+    if !taken_later {
+        *submitted = None;
+    }
+    result
+}
+
+/// Neural rendering stopped: the inputs it kept gathering go if nothing else wants them.
+pub(crate) fn release_nr_inputs() {
+    if !wants_inputs() && wanted().1 == 0 {
+        forget_inputs();
+    }
+}
 
 fn take_submitted() -> Option<Inputs> {
     held(&SUBMITTED).take().flatten()
@@ -984,6 +1047,7 @@ fn wants_inputs() -> bool {
         || ((crate::slfg::live() || (skodar_asked() && crate::skodar::ready())) && asked() != 0)
         || crate::xefg::presents()
         || framewarp::wanted()
+        || crate::dlss::nr::epoch() != 0
 }
 
 // Since the last report.
@@ -1122,6 +1186,10 @@ pub(crate) fn dispatched(list: &HostList, title_list: This, d: &Dispatched) {
     }
     list.hold(Box::new(copies.clone()));
     COPIED.fetch_add(1, Relaxed);
+    // COPIED resets at each diagnostics report and cannot identify a frame.
+    static SERIAL: AtomicU64 = AtomicU64::new(0);
+    let nr_epoch = crate::dlss::nr::epoch();
+    let serial = if nr_epoch == 0 { 0 } else { SERIAL.fetch_add(1, Relaxed) + 1 };
     let inputs = Inputs {
         copies,
         render: d.render,
@@ -1136,6 +1204,8 @@ pub(crate) fn dispatched(list: &HostList, title_list: This, d: &Dispatched) {
         vectors_at_output: d.vectors_at_output,
         camera: CAMERA_SOURCE.get().and_then(|read| read()),
         late_input: framewarp::sample(),
+        serial,
+        nr_epoch,
     };
     pending_input(title_list, Some(inputs));
 }
@@ -2920,6 +2990,10 @@ mod give_up_tests {
 
 /// Inputs gathered so far are let go: no present takes them.
 fn forget_inputs() {
+    // Changing generators must not discard inputs neural rendering still takes.
+    if crate::dlss::nr::epoch() != 0 {
+        return;
+    }
     {
         let mut pending = held(&PENDING);
         pending.clear();
