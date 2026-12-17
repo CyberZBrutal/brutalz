@@ -2,6 +2,17 @@
 
 Base: larp-more-better v0.6.3 (`af6892c`, engine `e605cbd`), unchanged apart from what is listed here.
 
+## Unreleased
+- F10: new row **DLSS 5 Mode**, Final or **Pre-SR** (experimental), live (Quick, after DLSS 5 Strength, and the
+  Upscaling & FG tab; `neural_rendering_mode` in settings.ini and the launcher's In-game tab). Pre-SR runs DLSS 5
+  at the title's DLSS Super Resolution dispatch, on the scene at its render size, before it is upscaled: the scene's
+  exposure is measured (it is linear HDR light there), the model is evaluated with the upscaler's own depth and
+  motion vectors, and DLSS SR takes a copy of the colour with the model's change on it. Strength and Resolution
+  apply to it too. Not with Ray Reconstruction, FSR or XeSS (F10 says so). Final is DLSS 5 as before.
+- The Quick tab now has 14 rows.
+- Checked on an RTX 4090 at 4K (DLSS Performance, render 1920x1088, FG 3x, DLSS 5 at 100%): switched Off, Pre-SR
+  and Final in one place three times: about 199 fps off, 182 with Pre-SR, 145 with Final.
+
 ## brutalz-0.4 (2026-12-17)
 - F10: new row **DLSS 5 Strength**, 1.0 to 5.0 in steps of 0.5, live (Quick, after DLSS 5 Resolution, and the
   Upscaling & FG tab; `neural_rendering_strength` in settings.ini and the launcher's In-game tab). Our resolve pass

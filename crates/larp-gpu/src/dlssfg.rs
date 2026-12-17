@@ -1047,7 +1047,7 @@ fn wants_inputs() -> bool {
         || ((crate::slfg::live() || (skodar_asked() && crate::skodar::ready())) && asked() != 0)
         || crate::xefg::presents()
         || framewarp::wanted()
-        || crate::dlss::nr::epoch() != 0
+        || crate::dlss::nr::present_epoch() != 0
 }
 
 // Since the last report.
@@ -1188,7 +1188,7 @@ pub(crate) fn dispatched(list: &HostList, title_list: This, d: &Dispatched) {
     COPIED.fetch_add(1, Relaxed);
     // COPIED resets at each diagnostics report and cannot identify a frame.
     static SERIAL: AtomicU64 = AtomicU64::new(0);
-    let nr_epoch = crate::dlss::nr::epoch();
+    let nr_epoch = crate::dlss::nr::present_epoch();
     let serial = if nr_epoch == 0 { 0 } else { SERIAL.fetch_add(1, Relaxed) + 1 };
     let inputs = Inputs {
         copies,
@@ -2991,7 +2991,7 @@ mod give_up_tests {
 /// Inputs gathered so far are let go: no present takes them.
 fn forget_inputs() {
     // Changing generators must not discard inputs neural rendering still takes.
-    if crate::dlss::nr::epoch() != 0 {
+    if crate::dlss::nr::present_epoch() != 0 {
         return;
     }
     {

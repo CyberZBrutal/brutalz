@@ -81,6 +81,9 @@ pub enum Target {
     /// How strongly its change is laid on the picture (`larp_gpu::dlss::nr::ask_strength`,
     /// brutalz): 1 as the model gave it, up to 5.
     NeuralRenderingStrength,
+    /// Where it runs (`larp_gpu::dlss::nr::ask_mode`, brutalz): 0 on the
+    /// finished picture, 1 before the upscaler (Pre-SR).
+    NeuralRenderingMode,
     /// A size, two u32 fields of the title's settings block: the width at
     /// `width_at`, the height at `height_at`. Its choices' values are
     /// [`size`]'s.
@@ -119,6 +122,7 @@ impl Target {
             Target::NeuralRendering => Some("off"),
             Target::NeuralRenderingScale => Some("100%"),
             Target::NeuralRenderingStrength => Some("1.0"),
+            Target::NeuralRenderingMode => Some("final"),
         }
     }
 
@@ -147,7 +151,8 @@ impl Target {
             | Target::Language
             | Target::NeuralRendering
             | Target::NeuralRenderingScale
-            | Target::NeuralRenderingStrength => false,
+            | Target::NeuralRenderingStrength
+            | Target::NeuralRenderingMode => false,
         }
     }
 }
@@ -552,6 +557,16 @@ pub const SETTINGS: &[Setting] = &[
         about: "How strongly DLSS 5's change is laid on the picture (brutalz): 1.0 as the model gives it; up to 5.0 multiplies each change of light and colour that many times over.",
         target: Target::NeuralRenderingStrength,
         choices: &[c("1.0", 1.0), c("1.5", 1.5), c("2.0", 2.0), c("2.5", 2.5), c("3.0", 3.0), c("3.5", 3.5), c("4.0", 4.0), c("4.5", 4.5), c("5.0", 5.0)],
+        when: When::Now,
+        env: None,
+    },
+    Setting {
+        key: "neural_rendering_mode",
+        page: Page::Picture,
+        label: "Neural Rendering mode",
+        about: "Where DLSS 5 runs (brutalz): final on the finished picture; pre-sr (experimental) on the scene at its render size, before DLSS Super Resolution upscales it. Pre-SR needs DLSS without Ray Reconstruction.",
+        target: Target::NeuralRenderingMode,
+        choices: &[c("final", 0.0), c("pre-sr", 1.0)],
         when: When::Now,
         env: None,
     },

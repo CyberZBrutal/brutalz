@@ -1717,7 +1717,8 @@ mod tests {
             SLOT_MIDDLE | SLOT_CORNER
         );
         let shown = r.packet.stamp();
-        let id = SettingId::Sharpening;
+        // brutalz: a slider in view with the Quick tab's fourteen rows at the top.
+        let id = SettingId::Dlss5Strength;
         let at = r.hit_center(node::ROW_BASE + id.index() as u32, Some(Part::StepRight));
         let before = *r.shell.settings();
         let focus = r.shell.focused();
@@ -1760,7 +1761,9 @@ mod tests {
                 if !id.spec().quick {
                     r.shell.set_tab(id.spec().home, r.t);
                 }
-                r.focus(SettingId::Sharpening);
+                // brutalz: a row whose focus keeps the case's row in view (Quick has fourteen rows).
+                let neutral = if id.spec().quick { SettingId::Reflex } else { SettingId::Sharpening };
+                r.focus(neutral);
                 r.build();
                 let stamp = r.packet.stamp();
                 let label = r.row_hit(id, Part::Label);
@@ -1771,7 +1774,7 @@ mod tests {
                 assert_eq!(r.shell.focused(), Some(id), "{spec:?} {id:?} label");
                 assert_eq!(r.shell.settings(), &before);
                 assert_eq!(r.host.calls(), calls);
-                r.focus(SettingId::Sharpening);
+                r.focus(neutral);
                 r.build();
                 let stamp = r.packet.stamp();
                 r.click(((lx + rx) * 0.5, cy), stamp);
@@ -1820,7 +1823,8 @@ mod tests {
     fn clicks_resolve_only_against_the_frame_that_was_presented() {
         let mut r = Rig::quiet();
         let shown = r.open_settled();
-        let id = SettingId::Sharpening;
+        // brutalz: a slider in view with the Quick tab's fourteen rows at the top.
+        let id = SettingId::Dlss5Strength;
         let at = r.hit_center(node::ROW_BASE + id.index() as u32, Some(Part::StepRight));
         let start = r.shell.settings().get(id);
         r.advance(0.016);
@@ -2616,13 +2620,13 @@ mod tests {
 
     #[test]
     fn every_quick_row_shows_whole_with_its_blurb_at_1080p_1440p_and_4k() {
-        // brutalz: thirteen Quick rows (DLSS 5, its resolution and strength); the rows scroll, so the focused one
+        // brutalz: fourteen Quick rows (DLSS 5, its resolution, strength and mode); the rows scroll, so the focused one
         // shows whole with its blurb.
         for spec in [SPEC, OutputSpec::new(2560, 1440, 1), SPEC_4K] {
             let mut r = Rig::with_spec(Rig::quiet_boot(), spec);
             r.open_settled();
             let rows = r.shell.rows().as_slice().to_vec();
-            assert_eq!(rows.len(), 13);
+            assert_eq!(rows.len(), 14);
             for &focus in &rows {
                 r.focus(focus);
                 r.advance(1.0);

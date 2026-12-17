@@ -48,8 +48,12 @@
 //! goes through the model). A floating-point HDR picture (scRGB) is shown
 //! as it is; the title presents HDR10.
 
+mod presr;
 mod runtime;
 mod timing;
+
+pub use presr::{ask_mode, pre_sr_asked};
+pub(crate) use presr::{PreSrInputs, record as pre_sr};
 
 use crate::resource::HostTexture;
 use std::any::Any;
@@ -145,6 +149,12 @@ pub fn outcome() -> Option<Outcome> {
 
 /// The dispatch path only needs an atomic read. Never verify a DLL or ask
 /// the driver from a dispatch, a settings query or offline preparation.
+/// [`epoch`] for the guides a present takes: none while DLSS 5 runs before
+/// the upscaler (brutalz's Pre-SR), which reads the upscaler's own inputs.
+pub(crate) fn present_epoch() -> u64 {
+    if pre_sr_asked() { 0 } else { epoch() }
+}
+
 pub(crate) fn epoch() -> u64 {
     match EPOCH.load(Relaxed) {
         0 | PENDING => 0,
@@ -297,6 +307,9 @@ pub fn status() -> String {
         return "Enable DLSS, FSR or XeSS upscaling to use Neural Rendering.".into();
     }
     let applied = f32::from_bits(ACTIVE_SCALE.load(Relaxed));
+    if pre_sr_asked() {
+        return presr::status(applied);
+    }
     if applied == 0.0 {
         return "Waiting for depth and motion vectors from DLSS, FSR or XeSS.".into();
     }
@@ -998,7 +1011,8 @@ fn configure_creation(map: &Map, [width, height]: [u32; 2], tuning: &Tuning) {
 
 /// What one evaluation is given.
 struct Frame<'a> {
-    textures: &'a Textures,
+    proxy: &'a ID3D12Resource,
+    model: &'a ID3D12Resource,
     inputs: &'a crate::dlssfg::NrInputs,
     size: [u32; 2],
     reset: bool,
@@ -1008,15 +1022,16 @@ struct Frame<'a> {
 /// of each it uses, and how its guides are encoded.
 fn set_evaluation(map: &Map, frame: &Frame, tuning: &Tuning) {
     let Frame {
-        textures,
+        proxy,
+        model,
         inputs,
         size,
         reset,
     } = frame;
-    map.set_resource(c"DLSSNR.Color", textures.proxy.as_raw());
+    map.set_resource(c"DLSSNR.Color", proxy.as_raw());
     map.set_resource(c"DLSSNR.Depth", inputs.depth.as_raw());
     map.set_resource(c"DLSSNR.MVec", inputs.vectors.as_raw());
-    map.set_resource(c"DLSSNR.Output", textures.model.as_raw());
+    map.set_resource(c"DLSSNR.Output", model.as_raw());
     map.set_u32(c"DLSSNR.Enabled", 1);
     map.set_u32(c"DLSSNR.Width", size[0]);
     map.set_u32(c"DLSSNR.Height", size[1]);
@@ -1070,6 +1085,19 @@ fn set_evaluation(map: &Map, frame: &Frame, tuning: &Tuning) {
     tuning.set(map);
 }
 
+/// The NGX session, one for the present's feature and Pre-SR's: opened
+/// again only once neither holds it.
+fn shared_session(host: &Host) -> Result<Arc<runtime::Backend>, String> {
+    static SESSION: Mutex<std::sync::Weak<runtime::Backend>> = Mutex::new(std::sync::Weak::new());
+    let mut kept = held(&SESSION);
+    if let Some(session) = kept.upgrade() {
+        return Ok(session);
+    }
+    let session = Arc::new(runtime::Backend::open(host)?);
+    *kept = Arc::downgrade(&session);
+    Ok(session)
+}
+
 /// Lets go of everything once no list of ours is still to run; until then
 /// it is kept, and asked again at the next present.
 fn release(state: &mut Option<State>) {
@@ -1092,6 +1120,7 @@ pub(crate) fn present(
     format: DXGI_FORMAT,
 ) -> Option<Arc<HostTexture>> {
     if !asked() || GIVEN_UP.get().is_some() || !crate::dlss::on() {
+        presr::release();
         if epoch() != 0 {
             suspend();
         }
@@ -1115,6 +1144,19 @@ pub(crate) fn present(
             .compare_exchange(PENDING, NEXT.fetch_add(1, Relaxed), Relaxed, Relaxed)
             .ok()?;
     }
+    if pre_sr_asked() {
+        // brutalz: DLSS 5 runs at the upscaler instead (`presr`); the
+        // present's own feature and textures go.
+        if NEEDS_CLEANUP.load(Relaxed) {
+            let mut state = held(&STATE);
+            release(&mut state);
+            if state.is_none() {
+                NEEDS_CLEANUP.store(false, Relaxed);
+            }
+        }
+        return None;
+    }
+    presr::release();
     let _zone = larp_tracy::zone!("neural rendering: present");
     let mut guard = held(&STATE);
     let mut enhanced = None;
@@ -1254,8 +1296,8 @@ fn evaluate(
         // Made on a list of its own: it is evaluated only once that list
         // has run, so this frame is shown as it is.
         if s.session.is_none() {
-            match runtime::Backend::open(host) {
-                Ok(session) => s.session = Some(Arc::new(session)),
+            match shared_session(host) {
+                Ok(session) => s.session = Some(session),
                 Err(why) => return give_up(why),
             }
         }
@@ -1325,7 +1367,8 @@ fn evaluate(
     };
     let inner = feature.inner.clone();
     let frame = Frame {
-        textures: &textures,
+        proxy: &textures.proxy,
+        model: &textures.model,
         inputs: &inputs,
         size: work,
         reset: inputs.reset || feature.fresh || s.gap,

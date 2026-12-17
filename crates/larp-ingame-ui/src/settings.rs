@@ -57,6 +57,7 @@ pub enum SettingId {
     Dlss5,
     Dlss5Scale,
     Dlss5Strength,
+    Dlss5Mode,
     StreamlineFg,
     Reflex,
     RtQuality,
@@ -74,7 +75,7 @@ pub enum SettingId {
     PadChord,
 }
 
-pub const SETTING_COUNT: usize = 24;
+pub const SETTING_COUNT: usize = 25;
 
 impl SettingId {
     pub const ALL: [SettingId; SETTING_COUNT] = [
@@ -87,6 +88,7 @@ impl SettingId {
         SettingId::Dlss5,
         SettingId::Dlss5Scale,
         SettingId::Dlss5Strength,
+        SettingId::Dlss5Mode,
         SettingId::StreamlineFg,
         SettingId::Reflex,
         SettingId::RtQuality,
@@ -300,6 +302,21 @@ pub const CATALOG: [SettingSpec; SETTING_COUNT] = [
         blurb: [
             "How strongly DLSS 5 changes the light; 1.0 is the model's own.",
             "Higher multiplies each change; 5.0 is very strong.",
+        ],
+    },
+    SettingSpec {
+        id: SettingId::Dlss5Mode,
+        label: "DLSS 5 Mode",
+        home: Tab::Upscaling,
+        quick: true,
+        advanced: false,
+        when: When::Now,
+        control: Control::Choice,
+        options: &["Final", "Pre-SR"],
+        default: 0,
+        blurb: [
+            "Final: on the finished picture. Pre-SR (experimental):",
+            "before DLSS upscales it, at the render size. Not with RR.",
         ],
     },
     SettingSpec {
@@ -663,14 +680,14 @@ mod tests {
     }
 
     #[test]
-    fn every_tab_has_rows_and_quick_holds_thirteen() {
+    fn every_tab_has_rows_and_quick_holds_fourteen() {
         for tab in Tab::ALL {
             for advanced in [false, true] {
                 let rows = Rows::for_tab(tab, advanced);
-                assert!(!rows.is_empty() && rows.len() <= 13, "{tab:?} {advanced}");
+                assert!(!rows.is_empty() && rows.len() <= 14, "{tab:?} {advanced}");
             }
         }
-        assert_eq!(Rows::for_tab(Tab::Quick, false).len(), 13);
+        assert_eq!(Rows::for_tab(Tab::Quick, false).len(), 14);
     }
 
     #[test]
@@ -690,6 +707,7 @@ mod tests {
                 SettingId::Dlss5,
                 SettingId::Dlss5Scale,
                 SettingId::Dlss5Strength,
+                SettingId::Dlss5Mode,
                 SettingId::Reflex,
                 SettingId::Refresh,
                 SettingId::HdrPeak,

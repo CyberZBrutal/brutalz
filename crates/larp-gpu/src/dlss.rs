@@ -1924,6 +1924,13 @@ fn make_feature(
     })
 }
 
+/// A host copy's raw pointer as the resource, borrowed for as long as the
+/// pointer is.
+fn borrowed(raw: &*mut c_void) -> Option<&ID3D12Resource> {
+    // SAFETY: a host copy the list names, alive through the dispatch.
+    unsafe { ID3D12Resource::from_raw_borrowed(raw) }
+}
+
 /// A title resource's host copy, made readable as a draw's shader view is
 /// (`draw.rs` `readable`): the title hands its upscaler inputs in a layout
 /// shaders read them in.
@@ -2297,6 +2304,30 @@ pub extern "system" fn dispatch(context: *mut *mut c_void, desc: *const u8) -> u
             }
         }
         crate::barriers::flush(list);
+        // brutalz: DLSS 5 before the upscaler (Pre-SR, experimental): Super
+        // Resolution takes a copy of the colour with the model's change on it.
+        let color = if try_rr {
+            None
+        } else {
+            match (borrowed(&color), borrowed(&depth), borrowed(&vectors)) {
+                (Some(c), Some(d), Some(v)) => crate::dlss::nr::pre_sr(
+                    list,
+                    state,
+                    crate::dlss::nr::PreSrInputs {
+                        color: c,
+                        depth: d,
+                        vectors: v,
+                        render,
+                        vectors_size: if ctx.flags & FFX_DISPLAY_RESOLUTION_MV != 0 { upscale } else { render },
+                        vectors_scale: scale,
+                        depth_inverted,
+                        reset,
+                    },
+                ),
+                _ => None,
+            }
+        }
+        .unwrap_or(color);
         let evaluated = evaluate_with_sr_fallback(try_rr, |rr| {
             let wanted_preset = current_preset(ngx, rr);
             let (feature, old) = {
