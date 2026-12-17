@@ -1,3 +1,19 @@
+# brutalz
+
+An experimental personal fork of **[larp-more-better](https://git.gtahub.st/larp-more-better/larp-more-better)** v0.6.3, an Xbox Series (GDK) compatibility and translation runtime for Windows x64.
+It keeps larp-more-better as it is and adds one thing: **DLSS 5 Neural Rendering**, ported from **[VODKA](https://github.com/skuza-oss/vodka)** (also a GPL-3.0 fork of `larp`).
+
+- F3 in play switches it on or off; it is also in F10 and on the launcher's NVIDIA tab. It is off by default.
+- The launcher's Setup tab has Download DLSS 5: the same pinned files VODKA's launcher installs (745 MB, each checked by SHA-256). RTX 50 runs NVIDIA's signed model; RTX 20, 30 and 40 run the openNR FP16 build.
+- With DLSS 5 off, performance matches larp-more-better v0.6.3: measured on an RTX 4090 at 4K, same save and route, 48.8 fps against 48.85.
+
+Everything else, and the credit for it, belongs to the larp-frontier, larp-more-better and VODKA authors (see [CREDITS.md](CREDITS.md)). This fork is not affiliated with any of them.
+Changes made here are listed in [CHANGES-brutalz.md](CHANGES-brutalz.md). GPL-3.0-or-later, as upstream.
+
+---
+
+## Upstream README (larp-more-better)
+
 # larp-more-better v0.6.3
 
 General-purpose Windows x64 compatibility and translation runtime for Xbox Series (GDK) titles.
