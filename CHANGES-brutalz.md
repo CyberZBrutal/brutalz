@@ -2,7 +2,7 @@
 
 Base: larp-more-better v0.6.3 (`af6892c`, engine `e605cbd`), unchanged apart from what is listed here.
 
-## Unreleased
+## brutalz-0.3 (2026-12-17)
 - F10 Quick panel: two new rows, **DLSS 5** (on/off) and **DLSS 5 Resolution** (25%, 50%, 75%, 100%), live, after
   Frame Generation; also on the Upscaling & FG tab. They drive `neural_rendering` and `neural_rendering_scale`. F3
   still switches DLSS 5, and the panel shows what F3 set. The Quick tab now has 12 rows and scrolls.
@@ -11,6 +11,8 @@ Base: larp-more-better v0.6.3 (`af6892c`, engine `e605cbd`), unchanged apart fro
   whether it was saved. The title no longer gets F11.
 - Checked on an RTX 4090 at 4K (FG 3x): DLSS 5 on at 100%, 75%, 50%, 25% read 136, 168, 180, 169 fps; F11 saved a
   3840x2160 PNG.
+- Package: brutalz-0.2's with the new `bin\larp.exe` (sha256 50889248...), `larp-launcher.exe` rebuilt for it,
+  the new `bin\launcher.ps1` and `bin\version.json` = `v0.6.3-brutalz-0.3`.
 
 ## brutalz-0.2 (2026-12-17)
 - Launcher, Setup tab: Download MFG Unlocker, the same pinned DLL VODKA installs (dashdogy/MFG-Unlocker 1.7.3,
