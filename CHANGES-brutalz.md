@@ -2,7 +2,7 @@
 
 Base: larp-more-better v0.6.3 (`af6892c`, engine `e605cbd`), unchanged apart from what is listed here.
 
-## Unreleased
+## brutalz-0.5 (2026-12-17)
 - F10: new row **DLSS 5 Mode**, Final or **Pre-SR** (experimental), live (Quick, after DLSS 5 Strength, and the
   Upscaling & FG tab; `neural_rendering_mode` in settings.ini and the launcher's In-game tab). Pre-SR runs DLSS 5
   at the title's DLSS Super Resolution dispatch, on the scene at its render size, before it is upscaled: the scene's
@@ -12,6 +12,8 @@ Base: larp-more-better v0.6.3 (`af6892c`, engine `e605cbd`), unchanged apart fro
 - The Quick tab now has 14 rows.
 - Checked on an RTX 4090 at 4K (DLSS Performance, render 1920x1088, FG 3x, DLSS 5 at 100%): switched Off, Pre-SR
   and Final in one place three times: about 199 fps off, 182 with Pre-SR, 145 with Final.
+- Package: brutalz-0.4's with the new `bin\larp.exe` (sha256 24b3265a...), `larp-launcher.exe` rebuilt for it,
+  the new `bin\launcher.ps1`, `bin\settings-template.ini` and `bin\version.json` = `v0.6.3-brutalz-0.5`.
 
 ## brutalz-0.4 (2026-12-17)
 - F10: new row **DLSS 5 Strength**, 1.0 to 5.0 in steps of 0.5, live (Quick, after DLSS 5 Resolution, and the
