@@ -1445,6 +1445,8 @@ fn notice_toast(p: &mut Painter, v: &View, lane: ToastLane) {
             3 => "DLSS 5 unavailable: F10 shows why",
             _ => "DLSS 5 waits for the DLSS upscaler (F10 > Upscaler)",
         })),
+        (ToastKind::Screenshot(true), _, _) => Line::format(format_args!("Screenshot saved in screenshots")),
+        (ToastKind::Screenshot(false), _, _) => Line::format(format_args!("Screenshot not saved (see the log)")),
         (ToastKind::BundleCapturing, _, _) => Line::format(format_args!("Capturing bug bundle...")),
         (ToastKind::Bundle(n), _, _) if n.is_saved() && n.in_default_folder() => {
             Line::format(format_args!("Saved {}/{}", bundle::FOLDER, n.name()))
@@ -1481,7 +1483,7 @@ fn notice_toast(p: &mut Painter, v: &View, lane: ToastLane) {
         v.notice_kind,
         ToastKind::ApplyFailed(_) | ToastKind::SaveFailed(_)
     ) || matches!(v.notice_kind, ToastKind::Bundle(n) if !n.is_saved())
-        || matches!(v.notice_kind, ToastKind::NeuralRendering(2..))
+        || matches!(v.notice_kind, ToastKind::NeuralRendering(2..) | ToastKind::Screenshot(false))
     {
         octagon(p, r.x + 17.0, cy, 16.0);
     } else {

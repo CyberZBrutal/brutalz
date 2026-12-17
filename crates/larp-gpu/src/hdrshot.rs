@@ -91,7 +91,19 @@ fn is_sdr8_format(format: DXGI_FORMAT) -> bool {
     )
 }
 
-/// The shot key: an HDR screenshot over the next frames.
+/// Whether the last screenshot was saved, not yet toasted (brutalz).
+static SHOT_NOTICE: Mutex<Option<bool>> = Mutex::new(None);
+
+fn shot_notice(saved: bool) {
+    *SHOT_NOTICE.lock().unwrap_or_else(|e| e.into_inner()) = Some(saved);
+}
+
+/// Whether the last F11 screenshot was saved, once, for the overlay's toast (brutalz).
+pub fn take_shot_notice() -> Option<bool> {
+    SHOT_NOTICE.lock().unwrap_or_else(|e| e.into_inner()).take()
+}
+
+/// The shot key: a screenshot of the next frame as shown (and in HDR the calibration's scene after it).
 pub fn key() {
     if STAGE.load(Relaxed) != 0 {
         return;
@@ -105,6 +117,11 @@ pub fn key() {
 /// After the screenshot: arm the calibration capture whenever HDR or tone mapping
 /// is active and a calibration folder can be resolved (#94).
 fn calibration_next() {
+    // brutalz: F11 also takes plain SDR screenshots; the calibration's scene is only for HDR.
+    if !crate::hdr::hdr_enabled() {
+        STAGE.store(0, Relaxed);
+        return;
+    }
     let tonemap = crate::tonemap::wanted();
     let hdr = crate::hdr::hdr_active();
     let dir = folder();
@@ -503,6 +520,7 @@ pub(crate) fn take_final(buffer: &ID3D12Resource, footprint: &D3D12_PLACED_SUBRE
     calibration_next();
     let Some(dir) = shots_folder() else {
         tracing::warn!("screenshot: not taken; no folder (LARP_SCREENSHOTS)");
+        shot_notice(false);
         return;
     };
     let f = footprint.Footprint;
@@ -511,6 +529,7 @@ pub(crate) fn take_final(buffer: &ID3D12Resource, footprint: &D3D12_PLACED_SUBRE
     let sdr8 = is_sdr8_format(f.Format);
     if !hdr && !sdr8 {
         tracing::warn!(format = f.Format.0, "screenshot: not taken; a picture format not read");
+        shot_notice(false);
         return;
     }
     let bgr = is_bgr8_format(f.Format);
@@ -518,6 +537,7 @@ pub(crate) fn take_final(buffer: &ID3D12Resource, footprint: &D3D12_PLACED_SUBRE
     // SAFETY: the copy finished (the present's list is waited for when read back); the mapping spans the rows.
     let rows: Vec<u8> = unsafe {
         if buffer.Map(0, None, Some(&mut data)).is_err() {
+            shot_notice(false);
             return;
         }
         let v = std::slice::from_raw_parts(data.cast::<u8>(), pitch * h).to_vec();
@@ -542,7 +562,7 @@ pub(crate) fn take_final(buffer: &ID3D12Resource, footprint: &D3D12_PLACED_SUBRE
                     if bgr { png.extend([p[2], p[1], p[0]]) } else { png.extend_from_slice(p) }
                 }
             }
-            crate::capture::write_png(&base.with_extension("png"), w as u32, h as u32, png);
+            shot_notice(crate::capture::write_png(&base.with_extension("png"), w as u32, h as u32, png));
             return;
         }
         // HDR10: PQ BT.2020 to linear BT.709 nits; scRGB (1.0 = 80 nits) for the JPEG XR, and an SDR picture
@@ -559,7 +579,7 @@ pub(crate) fn take_final(buffer: &ID3D12Resource, footprint: &D3D12_PLACED_SUBRE
                 png.extend(sdr_from_nits(n, paper, wr));
             }
         }
-        crate::capture::write_png(&base.with_extension("png"), w as u32, h as u32, png);
+        shot_notice(crate::capture::write_png(&base.with_extension("png"), w as u32, h as u32, png));
         match write_jxr(&base.with_extension("jxr"), w as u32, h as u32, &scrgb) {
             Ok(()) => tracing::info!(path = %base.with_extension("jxr").display(), "screenshot: saved in HDR (JPEG XR) and SDR (PNG)"),
             Err(e) => tracing::warn!(error = %e, "screenshot: the HDR picture (JPEG XR) not saved; the SDR one (PNG) is"),

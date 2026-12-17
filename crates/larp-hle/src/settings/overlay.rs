@@ -34,6 +34,8 @@ fn link(id: SettingId) -> Link {
         SettingId::FrameGen => {
             Link::Opt { key: "frame_generation", picks: &["off", "2x", "3x", "4x", "5x", "6x"] }
         }
+        SettingId::Dlss5 => Link::Opt { key: "neural_rendering", picks: &["off", "on"] },
+        SettingId::Dlss5Scale => Link::Opt { key: "neural_rendering_scale", picks: &["25%", "50%", "75%", "100%"] },
         SettingId::StreamlineFg => Link::Kept {
             key: "fg_backend",
             var: Some("LARP_FG_BACKEND"),
@@ -409,6 +411,10 @@ impl OverlayHost for OverlaySettings {
 
     fn poll_nr_toast(&mut self) -> Option<u8> {
         super::menu::take_nr_toast()
+    }
+
+    fn poll_shot_toast(&mut self) -> Option<bool> {
+        larp_gpu::hdrshot::take_shot_notice()
     }
 }
 

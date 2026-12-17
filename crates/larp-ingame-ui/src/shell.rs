@@ -473,7 +473,14 @@ impl OverlayShell {
         }
         self.poll_bundle(t, host);
         if let Some(code) = host.poll_nr_toast() {
+            // F3 changed DLSS 5 behind the panel: show its rows as they are now.
+            if self.sheet_open {
+                self.sync_host(t, &*host);
+            }
             self.notify(ToastKind::NeuralRendering(code), NR_TOAST_SECONDS, t, host);
+        }
+        if let Some(saved) = host.poll_shot_toast() {
+            self.notify(ToastKind::Screenshot(saved), NR_TOAST_SECONDS, t, host);
         }
         self.hint.tick(t);
         self.notice.tick(t);
@@ -2609,19 +2616,19 @@ mod tests {
 
     #[test]
     fn every_quick_row_shows_whole_with_its_blurb_at_1080p_1440p_and_4k() {
+        // brutalz: twelve Quick rows (DLSS 5 and its resolution); the rows scroll, so the focused one
+        // shows whole with its blurb.
         for spec in [SPEC, OutputSpec::new(2560, 1440, 1), SPEC_4K] {
             let mut r = Rig::with_spec(Rig::quiet_boot(), spec);
             r.open_settled();
             let rows = r.shell.rows().as_slice().to_vec();
-            assert_eq!(rows.len(), 10);
+            assert_eq!(rows.len(), 12);
             for &focus in &rows {
                 r.focus(focus);
                 r.advance(1.0);
                 r.build();
                 assert_eq!(r.shell.view().explained(), Some(focus), "{spec:?}");
-                for &id in &rows {
-                    assert!(row_label(&r, id).is_some_and(|h| shows_whole(&h)), "{spec:?} focus {focus:?}: {id:?} is cut off");
-                }
+                assert!(row_label(&r, focus).is_some_and(|h| shows_whole(&h)), "{spec:?}: {focus:?} is cut off");
             }
         }
     }

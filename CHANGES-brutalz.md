@@ -2,6 +2,16 @@
 
 Base: larp-more-better v0.6.3 (`af6892c`, engine `e605cbd`), unchanged apart from what is listed here.
 
+## Unreleased
+- F10 Quick panel: two new rows, **DLSS 5** (on/off) and **DLSS 5 Resolution** (25%, 50%, 75%, 100%), live, after
+  Frame Generation; also on the Upscaling & FG tab. They drive `neural_rendering` and `neural_rendering_scale`. F3
+  still switches DLSS 5, and the panel shows what F3 set. The Quick tab now has 12 rows and scrolls.
+- F11 takes a screenshot in SDR too (before: HDR only): the frame as shown, full size, without larp's overlay, as a
+  PNG in `screenshots\` (in HDR also a JPEG XR, and the HDR calibration's capture after it, as before). A toast says
+  whether it was saved. The title no longer gets F11.
+- Checked on an RTX 4090 at 4K (FG 3x): DLSS 5 on at 100%, 75%, 50%, 25% read 136, 168, 180, 169 fps; F11 saved a
+  3840x2160 PNG.
+
 ## brutalz-0.2 (2026-12-17)
 - Launcher, Setup tab: Download MFG Unlocker, the same pinned DLL VODKA installs (dashdogy/MFG-Unlocker 1.7.3,
   archive and DLL checked by SHA-256), put in `bin\mfg\MFGUnlocker.dll`. Launcher only: larp-more-better v0.6.3

@@ -3485,7 +3485,7 @@ function Add-RecordedKey([string]$name) {
     if ($have -notcontains $name) { $have += $name }
     $cell.Value = $have -join ', '
     $script:recordAdds = $true
-    $own = @{ F3 = 'is DLSS 5 on / off'; F7 = 'is first person'; F9 = 'is the performance panel'; F10 = 'is larp''s menu' }
+    $own = @{ F3 = 'is DLSS 5 on / off'; F11 = 'is the screenshot key'; F7 = 'is first person'; F9 = 'is the performance panel'; F10 = 'is larp''s menu' }
     $recordHint.Text = "$($rows[$row][1]): $($cell.Value)" + $(if ($own.ContainsKey($name)) { ". Note: $name $($own[$name]) too." } else { '' })
     $recordTimer.Stop(); $recordTimer.Start()
     $pad.Invalidate()
@@ -5427,7 +5427,7 @@ $larpKeys = [ordered]@{
     'F7' = 'larp: first person on / off'
     'F9' = 'larp: performance panel'
     'F10' = 'larp: settings menu (F10)'
-    'F11' = 'larp: HDR screenshot'
+    'F11' = 'brutalz: screenshot (screenshots folder)'
     'Ins' = 'larp: optional plugin menu'
 }
 # The keyboard, in key widths (u): rows of (label, bindings name, width); an empty name is a gap.
@@ -5475,7 +5475,7 @@ $wzKeyPanel.Controls.Add($mouseHead)
 
 # What a key cap shows under its name: a few short words (a cap is about 7 letters wide, and a longer word
 # broke in the middle: "Weapo / n slot 1"); the whole of it is in the key's tip.
-$larpCapText = @{ 'F3' = 'DLSS 5'; 'F6' = 'Radio'; 'F7' = '1st person'; 'F9' = 'Perf panel'; 'F10' = 'Menu'; 'F11' = 'HDR shot' }
+$larpCapText = @{ 'F3' = 'DLSS 5'; 'F6' = 'Radio'; 'F7' = '1st person'; 'F9' = 'Perf panel'; 'F10' = 'Menu'; 'F11' = 'Screenshot' }
 function Get-CapText([string]$what, [int]$width = 37) {
     $s = ($what -split ' / |; | \(| \[')[0].Trim()
     foreach ($r in @(@('^Weapon slot ', 'Weapon '), @('Weapon', 'Wpn'), @('vehicle', 'veh'), @('Vehicle', 'Veh'), @('previous', 'prev'), @('Previous', 'Prev'),

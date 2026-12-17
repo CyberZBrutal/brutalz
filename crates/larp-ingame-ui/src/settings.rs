@@ -54,6 +54,8 @@ pub enum SettingId {
     RayReconstruction,
     RrMode,
     FrameGen,
+    Dlss5,
+    Dlss5Scale,
     StreamlineFg,
     Reflex,
     RtQuality,
@@ -71,7 +73,7 @@ pub enum SettingId {
     PadChord,
 }
 
-pub const SETTING_COUNT: usize = 21;
+pub const SETTING_COUNT: usize = 23;
 
 impl SettingId {
     pub const ALL: [SettingId; SETTING_COUNT] = [
@@ -81,6 +83,8 @@ impl SettingId {
         SettingId::RayReconstruction,
         SettingId::RrMode,
         SettingId::FrameGen,
+        SettingId::Dlss5,
+        SettingId::Dlss5Scale,
         SettingId::StreamlineFg,
         SettingId::Reflex,
         SettingId::RtQuality,
@@ -248,6 +252,37 @@ pub const CATALOG: [SettingSpec; SETTING_COUNT] = [
         blurb: [
             "Adds extra frames between real ones so motion looks smoother.",
             "Adds a little input delay, so it works best above 60 FPS.",
+        ],
+    },
+    // brutalz: DLSS 5 neural rendering (`neural_rendering`, `neural_rendering_scale`), live in Quick too.
+    SettingSpec {
+        id: SettingId::Dlss5,
+        label: "DLSS 5",
+        home: Tab::Upscaling,
+        quick: true,
+        advanced: false,
+        when: When::Now,
+        control: Control::Toggle,
+        options: OFF_ON,
+        default: 0,
+        blurb: [
+            "NVIDIA's neural rendering re-lights each frame after DLSS.",
+            "Needs DLSS and its files (Setup tab). F3 switches it too.",
+        ],
+    },
+    SettingSpec {
+        id: SettingId::Dlss5Scale,
+        label: "DLSS 5 Resolution",
+        home: Tab::Upscaling,
+        quick: true,
+        advanced: false,
+        when: When::Now,
+        control: Control::Choice,
+        options: &["25%", "50%", "75%", "100%"],
+        default: 3,
+        blurb: [
+            "The size DLSS 5's model works at; the screen keeps its own.",
+            "Lower is faster, with less fine detail.",
         ],
     },
     SettingSpec {
@@ -611,14 +646,14 @@ mod tests {
     }
 
     #[test]
-    fn every_tab_has_rows_and_quick_holds_ten() {
+    fn every_tab_has_rows_and_quick_holds_twelve() {
         for tab in Tab::ALL {
             for advanced in [false, true] {
                 let rows = Rows::for_tab(tab, advanced);
-                assert!(!rows.is_empty() && rows.len() <= 10, "{tab:?} {advanced}");
+                assert!(!rows.is_empty() && rows.len() <= 12, "{tab:?} {advanced}");
             }
         }
-        assert_eq!(Rows::for_tab(Tab::Quick, false).len(), 10);
+        assert_eq!(Rows::for_tab(Tab::Quick, false).len(), 12);
     }
 
     #[test]
@@ -635,6 +670,8 @@ mod tests {
                 SettingId::Upscaler,
                 SettingId::UpscaleQuality,
                 SettingId::FrameGen,
+                SettingId::Dlss5,
+                SettingId::Dlss5Scale,
                 SettingId::Reflex,
                 SettingId::Refresh,
                 SettingId::HdrPeak,

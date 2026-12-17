@@ -38,6 +38,8 @@ pub enum ToastKind {
     /// F3 switched DLSS 5 neural rendering (larp-brutal): 0 off, 1 on, 2 on but its files are
     /// missing, 3 on but unavailable, 4 on but waiting for the DLSS upscaler.
     NeuralRendering(u8),
+    /// F11 took a screenshot (brutalz): saved in `screenshots`, or not.
+    Screenshot(bool),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -96,6 +98,11 @@ pub trait OverlayHost {
 
     /// What a hotkey last switched DLSS 5 neural rendering to, once (see [`ToastKind::NeuralRendering`]).
     fn poll_nr_toast(&mut self) -> Option<u8> {
+        None
+    }
+
+    /// Whether the last F11 screenshot was saved, once (see [`ToastKind::Screenshot`]).
+    fn poll_shot_toast(&mut self) -> Option<bool> {
         None
     }
 }

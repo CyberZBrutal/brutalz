@@ -306,10 +306,16 @@ fn save_as(name: &str, width: u32, height: u32, pitch: usize, bgra: bool, rows: 
 }
 
 /// Writes 8-bit RGB pixels (`w` x `h`, rows top first) as a PNG at `path` (used by `crate::hdrshot`).
-pub(crate) fn write_png(path: &std::path::Path, w: u32, h: u32, rgb: Vec<u8>) {
+pub(crate) fn write_png(path: &std::path::Path, w: u32, h: u32, rgb: Vec<u8>) -> bool {
     match std::fs::write(path, png_bytes(w, h, &rgb)) {
-        Ok(()) => tracing::info!(path = %path.display(), "screenshot: saved"),
-        Err(e) => tracing::warn!(error = %e, path = %path.display(), "screenshot: not saved"),
+        Ok(()) => {
+            tracing::info!(path = %path.display(), "screenshot: saved");
+            true
+        }
+        Err(e) => {
+            tracing::warn!(error = %e, path = %path.display(), "screenshot: not saved");
+            false
+        }
     }
 }
 

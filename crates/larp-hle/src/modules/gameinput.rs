@@ -617,11 +617,9 @@ fn with_keys(pad: PadState, keys: &PadState) -> PadState {
     }
 }
 
-/// The HDR screenshot key, F11 (`larp_gpu::hdrshot`): only active when `LARP_HDR=1` so SDR `controls.ini` F11 bindings stay usable.
+/// The screenshot key, F11 (`larp_gpu::hdrshot`): the frame as shown, full size, to `screenshots\`
+/// (in HDR also a JPEG XR). brutalz: in SDR too; the title is not given F11.
 fn hdr_shot_key(mut keys: Vec<KeyState>) -> Vec<KeyState> {
-    if !larp_gpu::hdr::hdr_enabled() {
-        return keys;
-    }
     const F11: u8 = 0x7A;
     static HELD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     let held = keys.iter().any(|k| k.virtual_key == F11);
