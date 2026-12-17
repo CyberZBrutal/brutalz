@@ -2,15 +2,7 @@
 
 Base: larp-more-better v0.6.3 (`af6892c`, engine `e605cbd`), unchanged apart from what is listed here.
 
-## Unreleased
-- Native launcher back: `larp-launcher.exe` from larp-more-better v0.6.3 (Home, quality presets such as PS5 Pro,
-  Graphics, Display & HDR, Controls, Help & Tools), built so it accepts brutalz's `bin\larp.exe`. The only code change
-  is in `launcher/crates/larp-settings/src/legacy.rs`: the larp.exe hash it checks comes from `LARP_V06_V3_SHA256` at
-  build time (`launcher/tools/build-brutalz-launcher.ps1`), falling back to v0.6.3's. It does not download DLSS 5 or
-  MFG Unlocker: `launcher.cmd` (Setup tab) still does that, and both launchers use the same install. `bin\version.json`
-  must stay a v0.6.x version for it (for example `v0.6.3-brutalz-0.2`).
-- Checked on an RTX 4090: Play started the brutalz larp.exe with MFG Unlocker loaded; F10 4x gave 181 fps
-  ("DLSS 4x") and F3 turned DLSS 5 on.
+## brutalz-0.2 (2026-12-17)
 - Launcher, Setup tab: Download MFG Unlocker, the same pinned DLL VODKA installs (dashdogy/MFG-Unlocker 1.7.3,
   archive and DLL checked by SHA-256), put in `bin\mfg\MFGUnlocker.dll`. Launcher only: larp-more-better v0.6.3
   already loads that DLL before Streamline starts (`mfg_unlocker` Auto or On) and runs DLSS frame generation
@@ -19,6 +11,17 @@ Base: larp-more-better v0.6.3 (`af6892c`, engine `e605cbd`), unchanged apart fro
   96, 185 and 260 fps at 2x, 4x and 6x); F3 (DLSS 5) still works with it loaded.
 - Same 2x performance with and without it (ABBA, same save and route, 130 s windows): 45.3 and 45.6 fps of the
   title without the DLL, 45.7 and 45.7 with it; no hitches.
+- Native launcher back: `larp-launcher.exe` from larp-more-better v0.6.3 (Home, quality presets such as PS5 Pro,
+  Graphics, Display & HDR, Controls, Help & Tools), built so it accepts brutalz's `bin\larp.exe`. The only code change
+  is in `launcher/crates/larp-settings/src/legacy.rs`: the larp.exe hash it checks comes from `LARP_V06_V3_SHA256` at
+  build time (`launcher/tools/build-brutalz-launcher.ps1`), falling back to v0.6.3's. It does not download DLSS 5 or
+  MFG Unlocker: `launcher.cmd` (Setup tab) still does that, and both launchers use the same install. `bin\version.json`
+  must stay a v0.6.x version for it (for example `v0.6.3-brutalz-0.2`).
+- Checked on an RTX 4090: Play started the brutalz larp.exe with MFG Unlocker loaded; F10 4x gave 181 fps
+  ("DLSS 4x") and F3 turned DLSS 5 on.
+- Package: brutalz-0.1's with `larp-launcher.exe` built for its `bin\larp.exe` (same larp.exe as 0.1, sha256
+  22080dd8...), the new `bin\launcher.ps1` and `bin\version.json` = `v0.6.3-brutalz-0.2`. Still no `larp-znver5.exe`,
+  DLSS 5 files or MFG Unlocker DLL inside; the Setup tab of `launcher.cmd` downloads them.
 
 ## brutalz-0.1 (2026-12-17)
 - DLSS 5 Neural Rendering, from VODKA (`crates/larp-gpu/src/dlss/nr*`, `signcheck.rs`; authors bangforyourbuck-sudo,
