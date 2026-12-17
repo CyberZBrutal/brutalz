@@ -2,13 +2,17 @@
 
 Base: larp-more-better v0.6.3 (`af6892c`, engine `e605cbd`), unchanged apart from what is listed here.
 
-## Unreleased
+## brutalz-0.4 (2026-12-17)
 - F10: new row **DLSS 5 Strength**, 1.0 to 5.0 in steps of 0.5, live (Quick, after DLSS 5 Resolution, and the
   Upscaling & FG tab; `neural_rendering_strength` in settings.ini and the launcher's In-game tab). Our resolve pass
   raises the model's change of light per channel to that power, so 1.0 is DLSS 5 as before and higher values
   deepen what it does (shadows, contrast, colour). No fps cost. From about 4.0 coloured fringes show at hard
   edges. The model's own `DLSSNR.Intensity` was tried first: values above 1.0 made no visible change.
 - The Quick tab now has 13 rows.
+- Checked on an RTX 4090 at 4K (DLSS Performance, FG 3x, DLSS 5 at 100%): stepped 1.0 to 5.0 in F10 while playing,
+  132 fps at 2.0; the comparison was made with the picture split in one frame (before and after).
+- Package: brutalz-0.3's with the new `bin\larp.exe` (sha256 9912aa31...), `larp-launcher.exe` rebuilt for it,
+  the new `bin\launcher.ps1`, `bin\settings-template.ini` and `bin\version.json` = `v0.6.3-brutalz-0.4`.
 
 ## brutalz-0.3 (2026-12-17)
 - F10 Quick panel: two new rows, **DLSS 5** (on/off) and **DLSS 5 Resolution** (25%, 50%, 75%, 100%), live, after
