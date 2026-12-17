@@ -78,6 +78,9 @@ pub enum Target {
     /// The size its model works at, each side as a part of the picture's
     /// (`larp_gpu::dlss::nr::ask_scale`): 1, 0.75, 0.5 or 0.25.
     NeuralRenderingScale,
+    /// How strongly its change is laid on the picture (`larp_gpu::dlss::nr::ask_strength`,
+    /// brutalz): 1 as the model gave it, up to 5.
+    NeuralRenderingStrength,
     /// A size, two u32 fields of the title's settings block: the width at
     /// `width_at`, the height at `height_at`. Its choices' values are
     /// [`size`]'s.
@@ -115,6 +118,7 @@ impl Target {
             Target::FirstPerson => Some("off"),
             Target::NeuralRendering => Some("off"),
             Target::NeuralRenderingScale => Some("100%"),
+            Target::NeuralRenderingStrength => Some("1.0"),
         }
     }
 
@@ -142,7 +146,8 @@ impl Target {
             | Target::FirstPerson
             | Target::Language
             | Target::NeuralRendering
-            | Target::NeuralRenderingScale => false,
+            | Target::NeuralRenderingScale
+            | Target::NeuralRenderingStrength => false,
         }
     }
 }
@@ -537,6 +542,16 @@ pub const SETTINGS: &[Setting] = &[
         about: "The model's working size. Lower settings cut GPU work and fine detail; the display resolution stays the same.",
         target: Target::NeuralRenderingScale,
         choices: &[c("100%", 1.0), c("75%", 0.75), c("50%", 0.5), c("25%", 0.25)],
+        when: When::Now,
+        env: None,
+    },
+    Setting {
+        key: "neural_rendering_strength",
+        page: Page::Picture,
+        label: "Neural Rendering strength",
+        about: "How strongly DLSS 5's change is laid on the picture (brutalz): 1.0 as the model gives it; up to 5.0 multiplies each change of light and colour that many times over.",
+        target: Target::NeuralRenderingStrength,
+        choices: &[c("1.0", 1.0), c("1.5", 1.5), c("2.0", 2.0), c("2.5", 2.5), c("3.0", 3.0), c("3.5", 3.5), c("4.0", 4.0), c("4.5", 4.5), c("5.0", 5.0)],
         when: When::Now,
         env: None,
     },

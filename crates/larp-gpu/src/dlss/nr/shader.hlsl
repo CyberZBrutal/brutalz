@@ -11,7 +11,7 @@
 // The resolve pass lays the model's answer on the title's picture at its
 // own size, per channel, in linear light:
 //
-//     result = (original + K) * (given + K) / (shown + K) - K
+//     result = (original + K) * ((given + K) / (shown + K))^strength - K
 //
 // with `shown` what the model was shown and `given` what it gave (both
 // enlarged where it worked smaller). Where the picture is what the model
@@ -32,7 +32,7 @@ cbuffer Params : register(b0) {
     uint g_work_h;
     float g_white;     // HDR10: the nits that are 1.0 (paper white)
     float g_max_ratio; // HDR10: the most a pixel's light is raised
-    float g_pad0;
+    float g_strength;  // brutalz: the power each channel's ratio is raised to
     float g_pad1;
 };
 
@@ -160,8 +160,10 @@ void resolve_pass(uint2 tid) {
         given = g_model.SampleLevel(g_linear, uv, 0).rgb;
     }
     float3 before = max(original, 0.0);
-    float3 result =
-        (before + K) * (srgb_to_linear(given) + K) / (srgb_to_linear(shown) + K) - K;
+    // brutalz: the model's change as a ratio of light per channel, raised to
+    // the strength asked for (1: the model's own answer).
+    float3 ratio = (srgb_to_linear(given) + K) / (srgb_to_linear(shown) + K);
+    float3 result = (before + K) * pow(max(ratio, 1e-4), max(g_strength, 1.0)) - K;
     if (g_hdr != 0) {
         // Brightening is held to `g_max_ratio` of the pixel's light (plus
         // a floor): a highlight in a part the model brightened as a whole.

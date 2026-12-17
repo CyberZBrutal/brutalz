@@ -56,6 +56,7 @@ pub enum SettingId {
     FrameGen,
     Dlss5,
     Dlss5Scale,
+    Dlss5Strength,
     StreamlineFg,
     Reflex,
     RtQuality,
@@ -73,7 +74,7 @@ pub enum SettingId {
     PadChord,
 }
 
-pub const SETTING_COUNT: usize = 23;
+pub const SETTING_COUNT: usize = 24;
 
 impl SettingId {
     pub const ALL: [SettingId; SETTING_COUNT] = [
@@ -85,6 +86,7 @@ impl SettingId {
         SettingId::FrameGen,
         SettingId::Dlss5,
         SettingId::Dlss5Scale,
+        SettingId::Dlss5Strength,
         SettingId::StreamlineFg,
         SettingId::Reflex,
         SettingId::RtQuality,
@@ -283,6 +285,21 @@ pub const CATALOG: [SettingSpec; SETTING_COUNT] = [
         blurb: [
             "The size DLSS 5's model works at; the screen keeps its own.",
             "Lower is faster, with less fine detail.",
+        ],
+    },
+    SettingSpec {
+        id: SettingId::Dlss5Strength,
+        label: "DLSS 5 Strength",
+        home: Tab::Upscaling,
+        quick: true,
+        advanced: false,
+        when: When::Now,
+        control: Control::Slider,
+        options: &["1.0", "1.5", "2.0", "2.5", "3.0", "3.5", "4.0", "4.5", "5.0"],
+        default: 0,
+        blurb: [
+            "How strongly DLSS 5 changes the light; 1.0 is the model's own.",
+            "Higher multiplies each change; 5.0 is very strong.",
         ],
     },
     SettingSpec {
@@ -646,14 +663,14 @@ mod tests {
     }
 
     #[test]
-    fn every_tab_has_rows_and_quick_holds_twelve() {
+    fn every_tab_has_rows_and_quick_holds_thirteen() {
         for tab in Tab::ALL {
             for advanced in [false, true] {
                 let rows = Rows::for_tab(tab, advanced);
-                assert!(!rows.is_empty() && rows.len() <= 12, "{tab:?} {advanced}");
+                assert!(!rows.is_empty() && rows.len() <= 13, "{tab:?} {advanced}");
             }
         }
-        assert_eq!(Rows::for_tab(Tab::Quick, false).len(), 12);
+        assert_eq!(Rows::for_tab(Tab::Quick, false).len(), 13);
     }
 
     #[test]
@@ -672,6 +689,7 @@ mod tests {
                 SettingId::FrameGen,
                 SettingId::Dlss5,
                 SettingId::Dlss5Scale,
+                SettingId::Dlss5Strength,
                 SettingId::Reflex,
                 SettingId::Refresh,
                 SettingId::HdrPeak,

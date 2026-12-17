@@ -707,7 +707,7 @@ pub fn env_value(s: &Setting, text: &str) -> Option<f64> {
             "1" | "on" | "true" | "yes" => Some(1.0),
             _ => None,
         },
-        Target::NeuralRendering | Target::NeuralRenderingScale => None,
+        Target::NeuralRendering | Target::NeuralRenderingScale | Target::NeuralRenderingStrength => None,
         Target::Language => {
             let trimmed = text.trim();
             if trimmed.eq_ignore_ascii_case("auto") || trimmed.eq_ignore_ascii_case("system") {
@@ -853,6 +853,7 @@ fn ours(target: Target, value: Option<f64>) {
         Target::FirstPerson => crate::firstperson::set(value == Some(1.0)),
         Target::NeuralRendering => larp_gpu::dlss::nr::ask(value.map(|v| v != 0.0)),
         Target::NeuralRenderingScale => larp_gpu::dlss::nr::ask_scale(value),
+        Target::NeuralRenderingStrength => larp_gpu::dlss::nr::ask_strength(value),
         Target::Language => {
             const LANG_TAGS: [&str; 10] =
                 ["en", "de", "fr", "pl", "tr", "zh-CN", "zh-TW", "es", "pt-BR", "ru"];
@@ -907,7 +908,9 @@ fn ours_status(target: Target) -> String {
         Target::TextureDetail => larp_gpu::cardmem::texture_drop_status(),
         Target::NvapiCvv => larp_gpu::nvapi::status(),
         Target::HdrTonemap { .. } => larp_gpu::tonemap::status(),
-        Target::NeuralRendering | Target::NeuralRenderingScale => larp_gpu::dlss::nr::status(),
+        Target::NeuralRendering | Target::NeuralRenderingScale | Target::NeuralRenderingStrength => {
+            larp_gpu::dlss::nr::status()
+        }
         Target::RrScale | Target::RrPreset | Target::VramLimit | Target::TextureBias | Target::Language | Target::FirstPerson | Target::Field { .. } | Target::OutputSize { .. } => String::new(),
     }
 }
@@ -1552,7 +1555,8 @@ unsafe fn get(block: *const u8, target: Target) -> Option<f64> {
             | Target::FirstPerson
             | Target::Language
             | Target::NeuralRendering
-            | Target::NeuralRenderingScale => None,
+            | Target::NeuralRenderingScale
+            | Target::NeuralRenderingStrength => None,
         }
     }
 }
@@ -1605,7 +1609,8 @@ unsafe fn put(block: *mut u8, target: Target, v: f64) {
             | Target::FirstPerson
             | Target::Language
             | Target::NeuralRendering
-            | Target::NeuralRenderingScale => {}
+            | Target::NeuralRenderingScale
+            | Target::NeuralRenderingStrength => {}
         }
     }
 }

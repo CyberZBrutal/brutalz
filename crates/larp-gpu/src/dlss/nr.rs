@@ -92,6 +92,7 @@ const GIVE_UP_AFTER: u32 = 8;
 // identify a specific activation, so a late probe cannot undo an F10 edit.
 const PENDING: u64 = 1;
 static ASKED_SCALE: AtomicU32 = AtomicU32::new(1.0_f32.to_bits());
+static ASKED_STRENGTH: AtomicU32 = AtomicU32::new(1.0_f32.to_bits());
 static EPOCH: AtomicU64 = AtomicU64::new(0);
 static NEEDS_CLEANUP: AtomicBool = AtomicBool::new(false);
 static GIVEN_UP: OnceLock<String> = OnceLock::new();
@@ -160,6 +161,22 @@ pub fn ask_scale(scale: Option<f64>) {
         .to_bits();
     ASKED_SCALE.store(bits, Relaxed);
 }
+
+/// How strongly the model's change is laid on the picture (brutalz): the
+/// resolve raises each channel's ratio of light (what the model gave over
+/// what it was shown) to this power. 1 is the model's own answer.
+pub fn ask_strength(strength: Option<f64>) {
+    let s = strength.filter(|v| v.is_finite()).map_or(1.0, |v| v.clamp(1.0, MAX_STRENGTH as f64) as f32);
+    ASKED_STRENGTH.store(s.to_bits(), Relaxed);
+}
+
+/// The strength asked for ([`ask_strength`]).
+pub fn strength() -> f32 {
+    f32::from_bits(ASKED_STRENGTH.load(Relaxed))
+}
+
+/// The strongest the change is laid on.
+pub const MAX_STRENGTH: f32 = 5.0;
 
 /// Fractions of each output dimension, largest first to break ties.
 pub const SCALES: [f32; 4] = [1.0, 0.75, 0.5, 0.25];
@@ -490,7 +507,9 @@ struct Constants {
     work: [u32; 2],
     white: f32,
     max_ratio: f32,
-    pad: [f32; 2],
+    /// How strongly the model's change is laid on ([`strength`]).
+    strength: f32,
+    pad: f32,
 }
 
 const CONSTANT_WORDS: u32 = (size_of::<Constants>() / 4) as u32;
@@ -1319,8 +1338,10 @@ fn evaluate(
         src: size,
         work,
         white: crate::hdr::paper_white(),
-        max_ratio: MAX_RATIO,
-        pad: [0.0; 2],
+        // A stronger change may brighten a highlight that much further.
+        max_ratio: MAX_RATIO.powf(strength()),
+        strength: strength(),
+        pad: 0.0,
     };
     // Each frame's descriptors in a slot of the ring of its own.
     let slot = (next % u64::from(VIEW_RING)) as u32 * VIEWS_PER_FRAME;
