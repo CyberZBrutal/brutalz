@@ -1438,9 +1438,13 @@ fn hint_toast(p: &mut Painter, v: &View, lane: ToastLane) {
 fn notice_toast(p: &mut Painter, v: &View, lane: ToastLane) {
     let msg: Line<96> = match (v.notice_kind, v.fixed.get(0), v.fixed.len()) {
         (ToastKind::Undone, _, _) => Line::format(format_args!("Auto-Fix undone")),
-        (ToastKind::NeuralRendering(on), _, _) => {
-            Line::format(format_args!("DLSS 5 Neural Rendering {}", if on { "on" } else { "off" }))
-        }
+        (ToastKind::NeuralRendering(code), _, _) => Line::format(format_args!("{}", match code {
+            0 => "DLSS 5: OFF",
+            1 => "DLSS 5: ON",
+            2 => "DLSS 5 not installed: Launcher > Setup > Download DLSS 5",
+            3 => "DLSS 5 unavailable: F10 shows why",
+            _ => "DLSS 5 waits for the DLSS upscaler (F10 > Upscaler)",
+        })),
         (ToastKind::BundleCapturing, _, _) => Line::format(format_args!("Capturing bug bundle...")),
         (ToastKind::Bundle(n), _, _) if n.is_saved() && n.in_default_folder() => {
             Line::format(format_args!("Saved {}/{}", bundle::FOLDER, n.name()))
@@ -1477,6 +1481,7 @@ fn notice_toast(p: &mut Painter, v: &View, lane: ToastLane) {
         v.notice_kind,
         ToastKind::ApplyFailed(_) | ToastKind::SaveFailed(_)
     ) || matches!(v.notice_kind, ToastKind::Bundle(n) if !n.is_saved())
+        || matches!(v.notice_kind, ToastKind::NeuralRendering(2..))
     {
         octagon(p, r.x + 17.0, cy, 16.0);
     } else {

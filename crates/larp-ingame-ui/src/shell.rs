@@ -472,8 +472,8 @@ impl OverlayShell {
             host.trigger_toast(ToastKind::BootHint);
         }
         self.poll_bundle(t, host);
-        if let Some(on) = host.poll_nr_toast() {
-            self.notify(ToastKind::NeuralRendering(on), NR_TOAST_SECONDS, t, host);
+        if let Some(code) = host.poll_nr_toast() {
+            self.notify(ToastKind::NeuralRendering(code), NR_TOAST_SECONDS, t, host);
         }
         self.hint.tick(t);
         self.notice.tick(t);

@@ -407,7 +407,7 @@ impl OverlayHost for OverlaySettings {
         larp_gpu::bug_bundle::take_notice()
     }
 
-    fn poll_nr_toast(&mut self) -> Option<bool> {
+    fn poll_nr_toast(&mut self) -> Option<u8> {
         super::menu::take_nr_toast()
     }
 }

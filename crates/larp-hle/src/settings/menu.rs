@@ -33,16 +33,30 @@ pub const RESET_ALL: u32 = 0x800;
 /// Not the menu's: F3 switches DLSS 5 neural rendering (`neural_rendering`), menu open or not (larp-brutal).
 pub const NEURAL_RENDERING: u32 = 0x1000;
 
-/// The last F3 switch of neural rendering, for the overlay's toast: 0 none, 1 off, 2 on.
-static NR_TOAST: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+/// The last F3 switch of neural rendering not yet toasted: on or off, and when.
+static NR_TOAST: std::sync::Mutex<Option<(bool, Instant)>> = std::sync::Mutex::new(None);
 
-/// The state F3 last switched neural rendering to, once (the overlay's toast).
-pub fn take_nr_toast() -> Option<bool> {
-    match NR_TOAST.swap(0, std::sync::atomic::Ordering::AcqRel) {
-        1 => Some(false),
-        2 => Some(true),
-        _ => None,
-    }
+/// What F3 last switched neural rendering to, once, for the overlay's toast (larp-brutal):
+/// 0 off, 1 on, 2 on but its files are missing, 3 on but unavailable, 4 on but waiting for DLSS.
+/// A switch-on waits (up to 1.5 s) for the runtime check, so the toast says what happened.
+pub fn take_nr_toast() -> Option<u8> {
+    use larp_gpu::dlss::nr::{Outcome, outcome};
+    let mut held = NR_TOAST.lock().unwrap_or_else(|e| e.into_inner());
+    let (on, at) = (*held)?;
+    let code = if !on {
+        0
+    } else {
+        match outcome() {
+            Some(Outcome::On) => 1,
+            Some(Outcome::NoFiles) => 2,
+            Some(Outcome::Unavailable) => 3,
+            Some(Outcome::NeedsUpscaler) => 4,
+            None if at.elapsed().as_millis() >= 1500 => 1,
+            None => return None,
+        }
+    };
+    *held = None;
+    Some(code)
 }
 
 static FULL_ASKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -497,7 +511,7 @@ pub(super) fn step(s: &mut State, held: u32, anything: bool, raw_vks: &[u8]) -> 
         let on = !larp_gpu::dlss::nr::asked();
         change(s, o, Some(usize::from(on)));
         tracing::info!(on, "DLSS 5 neural rendering: switched by F3");
-        NR_TOAST.store(if on { 2 } else { 1 }, std::sync::atomic::Ordering::Release);
+        *NR_TOAST.lock().unwrap_or_else(|e| e.into_inner()) = Some((on, Instant::now()));
         if s.menu.open {
             show(s);
         }

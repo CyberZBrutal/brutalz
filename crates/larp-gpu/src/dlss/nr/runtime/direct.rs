@@ -77,7 +77,7 @@ impl Session {
         };
         if module.is_null() {
             tracing::warn!(error = %std::io::Error::last_os_error(), "DLSS neural rendering: openNR load failed");
-            return Err("Cannot load openNR. Check Get Runtimes".into());
+            return Err("Cannot load openNR. Launcher > Setup > Download DLSS 5".into());
         }
         let library = Library(module as usize);
         let mut loaded = vec![0u16; 32768];

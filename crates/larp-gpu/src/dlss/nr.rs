@@ -120,6 +120,28 @@ pub fn asked() -> bool {
     EPOCH.load(Relaxed) != 0
 }
 
+/// What a switch-on came to, for the F3 toast (larp-brutal): `None` while the first check is still running.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Outcome {
+    On,
+    /// The runtime files are not there (the launcher's Setup tab downloads them).
+    NoFiles,
+    /// Given up for another reason (F10's row says which).
+    Unavailable,
+    /// Waiting for DLSS (or FSR / XeSS) upscaling to give it depth and motion vectors.
+    NeedsUpscaler,
+}
+
+pub fn outcome() -> Option<Outcome> {
+    if let Some(why) = GIVEN_UP.get() {
+        return Some(if why.as_str() == runtime::MISSING { Outcome::NoFiles } else { Outcome::Unavailable });
+    }
+    if !crate::dlss::on() {
+        return Some(Outcome::NeedsUpscaler);
+    }
+    (ACTIVE_SCALE.load(Relaxed) != 0).then_some(Outcome::On)
+}
+
 /// The dispatch path only needs an atomic read. Never verify a DLL or ask
 /// the driver from a dispatch, a settings query or offline preparation.
 pub(crate) fn epoch() -> u64 {
@@ -232,7 +254,7 @@ impl Tuning {
 }
 
 fn feature_creation_error(result: u32) -> String {
-    format!("NR {result:#x}. Check driver and Get Runtimes")
+    format!("NR {result:#x}. Check driver and DLSS 5 files")
 }
 
 fn failure_status(why: &str) -> String {
@@ -1615,7 +1637,7 @@ mod tests {
         let message = failure_status(&feature_creation_error(0xbad00001));
         assert_eq!(
             message,
-            "NR 0xbad00001. Check driver and Get Runtimes. Restart to retry."
+            "NR 0xbad00001. Check driver and DLSS 5 files. Restart to retry."
         );
         assert!(message.chars().count() <= 74);
         assert!(failure_status(&"x".repeat(56)).contains("local log"));
