@@ -1178,6 +1178,7 @@ $bHeap = Add-Step 'heap' 'NVIDIA shader heap (stops Device Removed)' 'Set shader
 $bPref = Add-Step 'pref' 'Windows graphics preference for larp.exe' 'Use high-performance GPU'
 $bHags = Add-Step 'hags' 'Hardware-accelerated GPU scheduling' 'Open graphics settings'
 $bNr = Add-Step 'nr' 'DLSS 5 Neural Rendering files' 'Download DLSS 5 (745 MB)'
+$bMfg = Add-Step 'mfg' 'MFG Unlocker (frame generation 3x and up)' 'Download MFG Unlocker (5 MB)'
 $bDlssVer = Add-Step 'dlssver' 'DLSS and Streamline versions (installed)' 'View versions...'
 $bDlssVer.Add_Click({ Show-DlssVersions; $status['dlssver'].Text = Get-DlssVersionsText })
 $bVise = Add-Step 'plugins' 'Optional plugins (mods\ folder)' 'Open mods folder'
@@ -1246,6 +1247,10 @@ function Update-Status {
     $status['nr'].Text = if ($nrState -eq 'both') { 'Installed: bin\dlss (RTX 50) and bin\dlss-nr-compat (RTX 20/30/40). Turn it on in the NVIDIA tab or F10.' } elseif ($nrState) { "Partly installed ($nrState): download again" } elseif ($isNvidia) { 'Not installed. Downloads the same pinned files VODKA uses (checked by SHA-256).' } else { 'NVIDIA RTX cards only' }
     $bNr.Enabled = $isNvidia -and $nrState -ne 'both'
     if (Get-Command Update-NrFilesNote -ErrorAction SilentlyContinue) { Update-NrFilesNote }
+    $hasMfg = Test-Path -LiteralPath (Join-Path $Bin 'mfg\MFGUnlocker.dll') -PathType Leaf
+    $rtx50 = $gpu -match 'RTX\s*50[0-9]{2}'
+    $status['mfg'].Text = if ($hasMfg) { 'Installed: bin\mfg\MFGUnlocker.dll. Frame generation runs through Streamline; pick 3x and up in F10. Backspace in play opens its menu.' } elseif (-not $isNvidia) { 'NVIDIA RTX cards only' } elseif ($rtx50) { 'Not needed: RTX 50 generates 3x and up by itself' } else { 'Not installed. The same pinned DLL VODKA uses (dashdogy/MFG-Unlocker 1.7.3, checked by SHA-256).' }
+    $bMfg.Enabled = $isNvidia -and -not $rtx50 -and -not $hasMfg
     if ($status.Contains('dlssver')) { $status['dlssver'].Text = if ($isNvidia) { Get-DlssVersionsText } else { 'NVIDIA cards only' } }
     $status['plugins'].Text = 'Place optional .dll / .asi plugins in mods\ or bin\mods\.'
     $tabs.TabPages[0].Text = if ($dir -and (Test-GameDir $dir)) { 'Setup' } else { 'Setup (!)' }
@@ -1581,6 +1586,55 @@ function Install-BrutalNr {
     $ok
 }
 $bNr.Add_Click({ [void](Install-BrutalNr) })
+# ---- brutalz: MFG Unlocker, as VODKA installs it ----
+# VODKA's runtime list (skuza-oss/vodka scripts/get-runtimes.ps1, MFG): dashdogy/MFG-Unlocker 1.7.3, one unsigned DLL,
+# pinned by the archive's and the DLL's SHA-256. It goes to bin\mfg\MFGUnlocker.dll, the first place larp.exe
+# looks (apps/larp/src/mods.rs): with mfg_unlocker on Auto or On, larp.exe loads it before Streamline starts and
+# runs DLSS frame generation through Streamline, which then offers 3x and up. mfg_unlocker = off leaves it unloaded.
+$brutalMfgZip = @{
+    Url = 'https://github.com/dashdogy/MFG-Unlocker/releases/download/v1.7.3/MFGUnlocker-v1.7.3.zip'
+    Sha = '004A22747FD00AA0EA906B5D9A6F2F7EF35578631B7F3849DA73CBA811CD1222'
+    DllSha = 'AE31D1D40AD47C017E7A61C94B40EE828475EBC544BF4A84711C70B7FA46DB7C'
+}
+function Install-BrutalMfg {
+    $ask = [System.Windows.Forms.MessageBox]::Show("Download MFG Unlocker 1.7.3 (5 MB) from github.com/dashdogy/MFG-Unlocker?`r`n`r`nThe same pinned DLL VODKA installs. It lets DLSS frame generation make 3x and more on RTX 20, 30 and 40 through Streamline. It is checked by SHA-256 and put in bin\mfg\. MFG Unlocker on the NVIDIA tab set to Off leaves it unused.", 'MFG Unlocker', 'OKCancel', 'Question')
+    if ($ask -ne 'OK') { return $false }
+    $zip = Join-Path (Join-Path $Root 'downloads') 'MFGUnlocker-v1.7.3.zip'
+    $ok = $false
+    try {
+        if (-not ((Test-Path -LiteralPath $zip) -and (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -eq $brutalMfgZip.Sha)) {
+            if (-not (Save-GraphicsModsDownload $brutalMfgZip.Url $zip 'MFG Unlocker (5 MB)')) { return $false }
+        }
+        if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $brutalMfgZip.Sha) {
+            Remove-Item -LiteralPath $zip -Force -ErrorAction SilentlyContinue
+            throw 'the download is not the pinned archive (SHA-256 mismatch); it was deleted'
+        }
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        $archive = [System.IO.Compression.ZipFile]::OpenRead($zip)
+        try {
+            $entry = $archive.GetEntry('MFGUnlocker.dll')
+            if (-not $entry) { throw 'MFGUnlocker.dll is not in the archive' }
+            $to = Join-Path $Bin 'mfg'
+            New-Item -ItemType Directory -Force $to | Out-Null
+            $part = Join-Path $to 'MFGUnlocker.dll.part'
+            [System.IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $part, $true)
+            if ((Get-FileHash -LiteralPath $part -Algorithm SHA256).Hash -ne $brutalMfgZip.DllSha) {
+                Remove-Item -LiteralPath $part -Force
+                throw 'MFGUnlocker.dll does not match its pinned SHA-256'
+            }
+            Move-Item -LiteralPath $part (Join-Path $to 'MFGUnlocker.dll') -Force
+        } finally { $archive.Dispose() }
+        Remove-Item -LiteralPath $zip -Force -ErrorAction SilentlyContinue
+        $out.AppendText("MFG Unlocker: installed in bin\mfg`r`n")
+        Set-SaveState 'MFG Unlocker installed: pick 3x and up in F10 from the next start.'
+        $ok = $true
+    } catch {
+        $out.AppendText("MFG Unlocker: not installed: $($_.Exception.Message)`r`n")
+        Set-SaveState "MFG Unlocker not installed: $($_.Exception.Message)" $true
+    } finally { Update-Status }
+    $ok
+}
+$bMfg.Add_Click({ [void](Install-BrutalMfg) })
 $bVise.Add_Click({ Install-PluginBundleFromZip })
 function Install-PluginBundleFromZip { [void][System.Windows.Forms.MessageBox]::Show('Place optional .dll / .asi plugins in the mods\ folder.', 'Plugins') }
 

@@ -2,6 +2,16 @@
 
 Base: larp-more-better v0.6.3 (`af6892c`, engine `e605cbd`), unchanged apart from what is listed here.
 
+## Unreleased
+- Launcher, Setup tab: Download MFG Unlocker, the same pinned DLL VODKA installs (dashdogy/MFG-Unlocker 1.7.3,
+  archive and DLL checked by SHA-256), put in `bin\mfg\MFGUnlocker.dll`. Launcher only: larp-more-better v0.6.3
+  already loads that DLL before Streamline starts (`mfg_unlocker` Auto or On) and runs DLSS frame generation
+  through Streamline up to 6x on RTX 20, 30 and 40. `mfg_unlocker = off` leaves it unloaded. Not needed on RTX 50.
+- Checked on an RTX 4090 at 4K: started at 2x, F10 changed 2x, 3x, 4x, 5x, 6x and back while playing (the HUD read
+  96, 185 and 260 fps at 2x, 4x and 6x); F3 (DLSS 5) still works with it loaded.
+- Same 2x performance with and without it (ABBA, same save and route, 130 s windows): 45.3 and 45.6 fps of the
+  title without the DLL, 45.7 and 45.7 with it; no hitches.
+
 ## brutalz-0.1 (2026-12-17)
 - DLSS 5 Neural Rendering, from VODKA (`crates/larp-gpu/src/dlss/nr*`, `signcheck.rs`; authors bangforyourbuck-sudo,
   somacoder, Git-Uzair, morphberry, Giuseppe Barchetta, Jx275; GPL-3.0), as larp-brutal carried it:
