@@ -1,6 +1,11 @@
 use crate::*;
 pub const V06: &str = "v0.6";
-pub const V06_V3: &str = "516ab4598a7ffec2cd3be7a88606a6dc07d7fd79845cc230afef5a9852207405";
+/// The `bin\larp.exe` this launcher runs. brutalz: `LARP_V06_V3_SHA256` at build time pins its own build
+/// (the "re-pin" this README describes for each cut); without it, larp-more-better v0.6.3's.
+pub const V06_V3: &str = match option_env!("LARP_V06_V3_SHA256") {
+    Some(pin) => pin,
+    None => "516ab4598a7ffec2cd3be7a88606a6dc07d7fd79845cc230afef5a9852207405",
+};
 pub const V06_ZEN: &str = "5d0e3b2dc0fe6e9b36a988041c08bc15e5d77393da1495e5be8fdcb29d0a4764";
 
 pub const REQUIREMENT: &str = "This clean-room launcher requires a v0.6.0 runtime install.";

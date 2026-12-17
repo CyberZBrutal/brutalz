@@ -6,6 +6,7 @@ It keeps larp-more-better as it is and adds one thing: **DLSS 5 Neural Rendering
 - F3 in play switches it on or off; it is also in F10 and on the launcher's NVIDIA tab. It is off by default.
 - The launcher's Setup tab has Download DLSS 5: the same pinned files VODKA's launcher installs (745 MB, each checked by SHA-256). RTX 50 runs NVIDIA's signed model; RTX 20, 30 and 40 run the openNR FP16 build.
 - Download it from [Releases](https://github.com/CyberZBrutal/brutalz/releases), extract into a new folder and start **launcher.cmd**. The package has no `larp-launcher.exe` (it accepts only the official larp-more-better files) and no `larp-znver5.exe`: every CPU runs `bin\larp.exe`. To move from larp-more-better, copy `data\`, `game-dir.txt`, `options.ini`, `bindings.ini` and `env.ini` from the old folder.
+- Two launchers: `larp-launcher.exe` (larp-more-better's native one: presets such as PS5 Pro, Graphics, Display & HDR) and `launcher.cmd` (the PowerShell one, whose Setup tab downloads DLSS 5 and MFG Unlocker). They share the same settings. After changing `bin\larp.exe`, rebuild the native one with `launcher/tools/build-brutalz-launcher.ps1`.
 - The Setup tab also has Download MFG Unlocker: the DLL VODKA uses to let DLSS frame generation make 3x to 6x on RTX 20, 30 and 40 through Streamline (larp-more-better already loads it; brutalz only fetches it).
 - With DLSS 5 off, performance matches larp-more-better v0.6.3: measured on an RTX 4090 at 4K, same save and route, 48.8 fps against 48.85.
 
