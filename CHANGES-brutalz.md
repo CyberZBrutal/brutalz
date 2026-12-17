@@ -2,7 +2,7 @@
 
 Base: larp-more-better v0.6.3 (`af6892c`, engine `e605cbd`), unchanged apart from what is listed here.
 
-## Unreleased
+## brutalz-0.1 (2026-12-17)
 - DLSS 5 Neural Rendering, from VODKA (`crates/larp-gpu/src/dlss/nr*`, `signcheck.rs`; authors bangforyourbuck-sudo,
   somacoder, Git-Uzair, morphberry, Giuseppe Barchetta, Jx275; GPL-3.0), as larp-brutal carried it:
   - The model runs on the finished picture at present, before frame generation, guided by the depth and motion
@@ -16,3 +16,6 @@ Base: larp-more-better v0.6.3 (`af6892c`, engine `e605cbd`), unchanged apart fro
 - Measured on an RTX 4090 at 4K (DLSS Performance, FG 2x, unlimited, same save and camera route, 130 s windows,
   ABBA): larp-more-better v0.6.3 48.9 and 48.8 fps, brutalz with DLSS 5 off 48.8 and 48.7. DLSS 5 on at 100%:
   about 47 to 39 fps.
+- Package: larp-more-better v0.6.3's release with brutalz's `bin\larp.exe`, `bin\launcher.ps1` and
+  `bin\settings-template.ini`. Start it with `launcher.cmd`. Left out: `larp-launcher.exe` (it accepts only the
+  official v0.6.3 files) and `larp-znver5.exe` (every CPU runs `bin\larp.exe`, x86-64-v3). No DLSS 5 files inside.

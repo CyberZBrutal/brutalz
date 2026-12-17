@@ -5,6 +5,7 @@ It keeps larp-more-better as it is and adds one thing: **DLSS 5 Neural Rendering
 
 - F3 in play switches it on or off; it is also in F10 and on the launcher's NVIDIA tab. It is off by default.
 - The launcher's Setup tab has Download DLSS 5: the same pinned files VODKA's launcher installs (745 MB, each checked by SHA-256). RTX 50 runs NVIDIA's signed model; RTX 20, 30 and 40 run the openNR FP16 build.
+- Download it from [Releases](https://github.com/CyberZBrutal/brutalz/releases), extract into a new folder and start **launcher.cmd**. The package has no `larp-launcher.exe` (it accepts only the official larp-more-better files) and no `larp-znver5.exe`: every CPU runs `bin\larp.exe`. To move from larp-more-better, copy `data\`, `game-dir.txt`, `options.ini`, `bindings.ini` and `env.ini` from the old folder.
 - With DLSS 5 off, performance matches larp-more-better v0.6.3: measured on an RTX 4090 at 4K, same save and route, 48.8 fps against 48.85.
 
 Everything else, and the credit for it, belongs to the larp-frontier, larp-more-better and VODKA authors (see [CREDITS.md](CREDITS.md)). This fork is not affiliated with any of them.
