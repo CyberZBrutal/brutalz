@@ -1177,8 +1177,7 @@ $bStream = Add-Step 'streamline' 'NVIDIA Streamline (DLSS frame generation)' 'Do
 $bHeap = Add-Step 'heap' 'NVIDIA shader heap (stops Device Removed)' 'Set shader heap (admin)'
 $bPref = Add-Step 'pref' 'Windows graphics preference for larp.exe' 'Use high-performance GPU'
 $bHags = Add-Step 'hags' 'Hardware-accelerated GPU scheduling' 'Open graphics settings'
-$bNr = Add-Step 'nr' 'DLSS 5 model (not included)' 'Add DLSS 5 model...'
-$bNr.Visible = $false
+$bNr = Add-Step 'nr' 'DLSS 5 Neural Rendering files' 'Download DLSS 5 (745 MB)'
 $bDlssVer = Add-Step 'dlssver' 'DLSS and Streamline versions (installed)' 'View versions...'
 $bDlssVer.Add_Click({ Show-DlssVersions; $status['dlssver'].Text = Get-DlssVersionsText })
 $bVise = Add-Step 'plugins' 'Optional plugins (mods\ folder)' 'Open mods folder'
@@ -1243,11 +1242,10 @@ function Update-Status {
     $hags = Get-HagsStatus
     $status['hags'].Text = $hags.StatusText
     $bHags.Enabled = -not ($hags.Enabled -and $hags.Explicit)
-    $nrHave = @('standard', 'fp16') | Where-Object {
-        $d = Join-Path $Bin "dlssnr\$_"
-        (Test-Path -LiteralPath (Join-Path $d 'nvngx_dlssnr.dll')) -or @(Get-ChildItem -LiteralPath $d -Filter *.rar -ErrorAction SilentlyContinue).Count
-    }
-    $status['nr'].Text = if ($nrHave) { "Added: $($nrHave -join ', ') (Picture tab turns it on)" } else { 'Not added: the newest and the patched build for RTX 20, 30 and 40 can be added locally (Add DLSS 5 model...)' }
+    $nrState = Get-BrutalNrState
+    $status['nr'].Text = if ($nrState -eq 'both') { 'Installed: bin\dlss (RTX 50) and bin\dlss-nr-compat (RTX 20/30/40). Turn it on in the NVIDIA tab or F10.' } elseif ($nrState) { "Partly installed ($nrState): download again" } elseif ($isNvidia) { 'Not installed. Downloads the same pinned files VODKA uses (checked by SHA-256).' } else { 'NVIDIA RTX cards only' }
+    $bNr.Enabled = $isNvidia -and $nrState -ne 'both'
+    if (Get-Command Update-NrFilesNote -ErrorAction SilentlyContinue) { Update-NrFilesNote }
     if ($status.Contains('dlssver')) { $status['dlssver'].Text = if ($isNvidia) { Get-DlssVersionsText } else { 'NVIDIA cards only' } }
     $status['plugins'].Text = 'Place optional .dll / .asi plugins in mods\ or bin\mods\.'
     $tabs.TabPages[0].Text = if ($dir -and (Test-GameDir $dir)) { 'Setup' } else { 'Setup (!)' }
@@ -1520,7 +1518,69 @@ function Test-DlssNrBuild([string]$build) {
     $d = Join-Path $Bin "dlssnr\$build"
     (Test-Path -LiteralPath (Join-Path $d 'nvngx_dlssnr.dll'))
 }
-$bNr.Add_Click({ if (Show-DlssNrDiscord) { [void](Add-DlssNrModel) } })
+# ---- brutalz: DLSS 5 Neural Rendering runtimes ----
+# The archive VODKA's launcher installs them from (skuza-oss/vodka launcher/src-tauri/src/runtimes.rs): the
+# NVIDIA-signed model for RTX 50 goes to bin\dlss (where NGX looks), the unsigned openNR FP16 build for RTX
+# 20/30/40 to bin\dlss-nr-compat (never on NGX's path). Every file is checked by its SHA-256 before it is used;
+# larp.exe checks the openNR build's hash again before it loads it.
+$brutalNrZip = @{
+    Url = 'https://github.com/ShyVortex/dlss-unlocked/releases/download/NR-v0.10.11/dlss-unlocked-standalone-NR-v0.10.11.zip'
+    Sha = 'CCDAEED76F8A1CF4247909B11635B79AA23A727012A7BAF867C8B4796F7488E4'
+    Size = 745405590
+}
+$brutalNrFiles = @(
+    @{ Member = 'OptiScaler/streamline/nvngx_dlssnr.dll'; Dir = 'dlss'; Sha = '2BC19BC09A7B89DD44F73E2AC0108FCC586E2154BDD0830F242F4F040E28789F'; What = 'signed model (RTX 50)' },
+    @{ Member = 'nvngx_dlssnr.dll'; Dir = 'dlss-nr-compat'; Sha = 'CDFA6C1EC784867182164C7836F324F087B5C9F374D0C9FE46F54999FEABF3ED'; What = 'openNR FP16 build (RTX 20/30/40)' }
+)
+# 'both', the one folder present, or $null (by presence; the hashes were checked when they were put there).
+function Get-BrutalNrState {
+    $have = @($brutalNrFiles | Where-Object { Test-Path -LiteralPath (Join-Path (Join-Path $Bin $_.Dir) 'nvngx_dlssnr.dll') } | ForEach-Object { $_.Dir })
+    if ($have.Count -eq $brutalNrFiles.Count) { 'both' } elseif ($have.Count) { $have -join ', ' } else { $null }
+}
+function Install-BrutalNr {
+    $ask = [System.Windows.Forms.MessageBox]::Show("Download DLSS 5 Neural Rendering (745 MB) from github.com/ShyVortex/dlss-unlocked?`r`n`r`nThe same pinned files VODKA installs: NVIDIA's signed model (RTX 50) and the unsigned openNR build (RTX 20/30/40). Each is checked by SHA-256 before it is put in bin\.", 'DLSS 5', 'OKCancel', 'Question')
+    if ($ask -ne 'OK') { return $false }
+    $dir = Join-Path $Root 'downloads'
+    $zip = Join-Path $dir 'dlss-unlocked-standalone-NR-v0.10.11.zip'
+    $ok = $false
+    try {
+        if (-not ((Test-Path -LiteralPath $zip) -and (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -eq $brutalNrZip.Sha)) {
+            if (-not (Save-GraphicsModsDownload $brutalNrZip.Url $zip 'DLSS 5 (745 MB)')) { return $false }
+        }
+        Set-SaveState 'DLSS 5: checking the download...'
+        [System.Windows.Forms.Application]::DoEvents()
+        if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $brutalNrZip.Sha) {
+            Remove-Item -LiteralPath $zip -Force -ErrorAction SilentlyContinue
+            throw 'the download is not the pinned archive (SHA-256 mismatch); it was deleted'
+        }
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        $archive = [System.IO.Compression.ZipFile]::OpenRead($zip)
+        try {
+            foreach ($f in $brutalNrFiles) {
+                $entry = $archive.GetEntry($f.Member)
+                if (-not $entry) { throw "$($f.Member) is not in the archive" }
+                $to = Join-Path $Bin $f.Dir
+                New-Item -ItemType Directory -Force $to | Out-Null
+                $part = Join-Path $to 'nvngx_dlssnr.dll.part'
+                [System.IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $part, $true)
+                if ((Get-FileHash -LiteralPath $part -Algorithm SHA256).Hash -ne $f.Sha) {
+                    Remove-Item -LiteralPath $part -Force
+                    throw "the $($f.What) does not match its pinned SHA-256"
+                }
+                Move-Item -LiteralPath $part (Join-Path $to 'nvngx_dlssnr.dll') -Force
+                $out.AppendText("DLSS 5: $($f.What) installed in bin\$($f.Dir)`r`n")
+            }
+        } finally { $archive.Dispose() }
+        Remove-Item -LiteralPath $zip -Force -ErrorAction SilentlyContinue
+        Set-SaveState 'DLSS 5 installed: turn it on in the NVIDIA tab or F10.'
+        $ok = $true
+    } catch {
+        $out.AppendText("DLSS 5: not installed: $($_.Exception.Message)`r`n")
+        Set-SaveState "DLSS 5 not installed: $($_.Exception.Message)" $true
+    } finally { Update-Status }
+    $ok
+}
+$bNr.Add_Click({ [void](Install-BrutalNr) })
 $bVise.Add_Click({ Install-PluginBundleFromZip })
 function Install-PluginBundleFromZip { [void][System.Windows.Forms.MessageBox]::Show('Place optional .dll / .asi plugins in the mods\ folder.', 'Plugins') }
 
@@ -2183,6 +2243,7 @@ $notSaved = @('resolution', 'borderless', 'vehicle_camera', 'vram_limit', 'profi
 # The HDR tone mapping rows are the Display tab's, shown once HDR is on.
 $hdrRowKeys = @('hdr_tonemap', 'hdr_peak_nits', 'hdr_game_nits', 'hdr_dither', 'hdr_vignette', 'hdr_black_floor', 'hdr_exposure', 'hdr_highlights', 'hdr_shadows', 'hdr_contrast', 'hdr_saturation', 'hdr_highlight_saturation', 'hdr_blowout', 'hdr_hue_correction', 'hdr_grade_strength', 'hdr_white_clip', 'hdr_gamma_correction', 'hdr_hue_processor', 'hdr_per_channel')
 $notHere = @('resolution', 'borderless', 'vehicle_camera', 'vram_limit', 'profile_quality', 'language',
+    'neural_rendering', 'neural_rendering_scale',
     'upscaler', 'upscaler_mode', 'upscaler_sharpening', 'texture_bias', 'frame_generation', 'frame_generator', 'rr_mode', 'rr_preset', 'reflex', 'antilag2') + $hdrRowKeys
 $visualDir = Join-Path $presetDir 'launcher'
 $presetRows = @('quality_preset', 'rt_preset')
@@ -2710,7 +2771,28 @@ Start-Column 570
 $script:y = $top
 $dlssNoteY = $script:y
 Start-Group
-Add-Heading 'DLSS 5: 3D-Guided Neural Rendering (known to be buggy: leave it off)'
+Add-Heading 'DLSS 5: Neural Rendering (experimental)'
+Add-RowChoice 'neural_rendering' 'Runs NVIDIA''s DLSS 5 model on the finished picture, before frame generation (so generated frames get it too). Needs DLSS as the upscaler and the DLSS 5 files (Setup tab). F3 in play switches it on or off; also in F10. From VODKA.'
+Add-RowChoice 'neural_rendering_scale' 'The model''s working size. Measured on an RTX 4090 at 4K (DLSS Performance, FG 2x): 50% costs about 6 fps and keeps the 1% low steady; 100% costs about 14 fps and stutters.'
+$nrFilesNote = Add-Label '' $script:y ($script:col + 10) 540 $true 36
+$nrFilesNote.ForeColor = $Theme.Warn
+$script:y += 40
+$dlss5Group = Stop-Group
+$dlss5OffNote = Add-Label 'DLSS 5 neural rendering: its options show once the upscaler is DLSS or DLSS Ray Reconstruction (Upscaler, left).' $dlssNoteY 580 540 $true 36
+function Update-NrFilesNote {
+    $nrFilesNote.Text = if ((Get-BrutalNrState) -eq 'both') { '' } else { 'The DLSS 5 files are not installed: Setup tab, Download DLSS 5.' }
+}
+Update-NrFilesNote
+# Shown while the upscaler is DLSS (or not yet known: the game has not written its settings file).
+function Update-Dlss5Group {
+    $on = -not $gameChoices.Contains('upscaler') -or (Get-GameChoice 'upscaler') -in 'dlss', 'dlss-rr'
+    Set-GroupVisible $dlss5Group $on; $dlss5OffNote.Visible = -not $on
+}
+if ($gameChoices.Contains('upscaler')) { $gameChoices['upscaler'].Add_SelectedIndexChanged({ Update-Dlss5Group }) }
+Update-Dlss5Group
+# larp-more-better's own DLSS 5 rows (its larp.exe has no backend for them): kept, hidden, for its presets and wizard.
+$oldNrY = $script:y
+Start-Group
 Add-Choice 'dlss_nr' 'Neural rendering' @(@('Off (recommended)', 'off'), @('On (known to be buggy)', 'on')) 'off' 'Known to be buggy under larp: try it only to test, and report what you see. NVIDIA''s DLSS 5 model re-lights and re-shades each frame after DLSS (photoreal lighting and materials). Needs DLSS (or DLAA) as the upscaler in F10 and the model added on the Setup tab. RTX 50 by NVIDIA''s word; the FP16 build is for older RTX cards. Costs a lot of GPU time; untested in larp.' | Out-Null
 Add-Choice 'dlss_nr_build' 'Model build' @(@('Standard (RTX 50)', 'standard'), @('Unlocked (FP16, RTX 20/30/40)', 'fp16')) 'standard' '' | Out-Null
 Add-Choice 'dlss_nr_intensity' 'Intensity' @(@('0.09 (default)', '0.09'), @('1.0 (full)', '1.0'), @('0.75', '0.75'), @('0.5', '0.5'), @('0.25', '0.25')) '0.09' 'How much of the model''s picture is shown over the game''s.' | Out-Null
@@ -2720,16 +2802,8 @@ Add-Choice 'dlss_nr_skin' 'Characters' @(@('0.18 (default)', '0.18'), @('0.5 (RT
 Add-Choice 'dlss_nr_automask' 'Auto mask' $onOff 'on' 'The model finds characters itself and treats them apart.' | Out-Null
 Add-Choice 'dlss_nr_model' 'Look' @(@('Model A', 'a'), @('Model B', 'b'), @('Model C (default)', 'c')) 'c' 'NVIDIA''s three appearance models (RTX Remix''s Model A to C).' | Out-Null
 Add-Choice 'dlss_nr_network' 'Network' @(@('B: lighter (RTX Remix''s)', 'b'), @('A: full', 'a')) 'b' 'The network size: B costs less GPU time.' | Out-Null
-$dlss5Group = Stop-Group
-$dlss5OffNote = Add-Label 'DLSS 5 neural rendering: its options show once the upscaler is DLSS or DLSS Ray Reconstruction (Upscaler, left).' $dlssNoteY 580 540 $true 36
-# Shown while the upscaler is DLSS (or not yet known: the game has not written its settings file).
-function Update-Dlss5Group {
-    $on = -not $gameChoices.Contains('upscaler') -or (Get-GameChoice 'upscaler') -in 'dlss', 'dlss-rr'
-    Set-GroupVisible $dlss5Group $on; $dlss5OffNote.Visible = -not $on
-}
-if ($gameChoices.Contains('upscaler')) { $gameChoices['upscaler'].Add_SelectedIndexChanged({ Update-Dlss5Group }) }
-Update-Dlss5Group
 Set-GroupVisible (Stop-Group) $false
+$script:y = $oldNrY
 
 Add-Choice 'nvapi_cvv' 'CPU-visible memory (RTX 20)' @(@('Off (default)', 'off'), @('On', 'on')) 'off' 'For cards without D3D12''s GPU upload heaps (RTX 20, or Windows 10 / before 11 24H2) with Resizable BAR on: larp writes some buffers straight into the card''s memory through NVIDIA''s driver (NVAPI). Nothing changes where the card already has those heaps. From bandaid.' | Out-Null
 
@@ -3357,7 +3431,7 @@ function Add-RecordedKey([string]$name) {
     if ($have -notcontains $name) { $have += $name }
     $cell.Value = $have -join ', '
     $script:recordAdds = $true
-    $own = @{ F7 = 'is first person'; F9 = 'is the performance panel'; F10 = 'is larp''s menu' }
+    $own = @{ F3 = 'is DLSS 5 on / off'; F7 = 'is first person'; F9 = 'is the performance panel'; F10 = 'is larp''s menu' }
     $recordHint.Text = "$($rows[$row][1]): $($cell.Value)" + $(if ($own.ContainsKey($name)) { ". Note: $name $($own[$name]) too." } else { '' })
     $recordTimer.Stop(); $recordTimer.Start()
     $pad.Invalidate()
@@ -5173,7 +5247,7 @@ $wzText = @{
     quality = @('Graphics quality', 'Low (Performance): the game''s own Series S settings, for the most frames. Medium and High raise every option running below them and keep those already higher (ray tracing: all Low on Medium; at least Medium, with BVH quality High, on High). Ultra: every option at Ultra. Each option can be changed on its own later (In-game tab, or F10 while you play).')
     atlas = @('Experimental: Texture & Wait Tuning', 'Optional texture-budget and GPU-wait tuning switches. Each part is off unless ticked and takes effect at the next start.')
     mods = @('Mods', '')
-    dlss5 = @('DLSS 5 (optional)', 'NVIDIA''s DLSS 5 neural rendering (DLSS-NR) re-lights and re-shades each frame after DLSS. It is optional and still buggy under larp. Use DLSS 5 puts in the model for your card: on an RTX 50 the standard build, which comes with larp; on RTX 20, 30 and 40 the FP16 build, which larp can''t include, from the GraphicsMods pack (GraphicsMods.7z, downloaded once from GitHub, or one you have): only its checked files are used.')
+    dlss5 = @('DLSS 5 (optional)', 'NVIDIA''s DLSS 5 neural rendering re-lights and re-shades each frame after DLSS, before frame generation. It is optional and experimental. Download DLSS 5 fetches the same pinned files VODKA uses (745 MB, each checked by SHA-256): NVIDIA''s signed model for RTX 50 and the openNR FP16 build for RTX 20, 30 and 40. Turn it on with F3 in play, in F10 or on the NVIDIA tab.')
     dlss5tone = @('DLSS 5 calibration', 'How the DLSS 5 model''s picture is mixed into the game''s: drag a slider or type a number; the arrow puts the default back. These are taken at the next start (F10 shows them in the game).')
     done = @('All set', 'Press Play. The first start builds the game''s shaders once, which takes a few minutes; after that it starts straight away. Next time the launcher opens here; Setup wizard asks the questions again, and All options shows every setting.')
     home = @('larp', '')
@@ -5293,6 +5367,7 @@ $p.Controls.Add($wzKeyWarn)
 
 # larp's own keys (not the game's; not changed here). F6 is the custom radio's.
 $larpKeys = [ordered]@{
+    'F3' = 'brutalz: DLSS 5 Neural Rendering on / off'
     'F4' = 'larp: optional plugin menu'
     'F6' = 'Custom radio: play / pause'
     'F7' = 'larp: first person on / off'
@@ -5346,7 +5421,7 @@ $wzKeyPanel.Controls.Add($mouseHead)
 
 # What a key cap shows under its name: a few short words (a cap is about 7 letters wide, and a longer word
 # broke in the middle: "Weapo / n slot 1"); the whole of it is in the key's tip.
-$larpCapText = @{ 'F6' = 'Radio'; 'F7' = '1st person'; 'F9' = 'Perf panel'; 'F10' = 'Menu'; 'F11' = 'HDR shot' }
+$larpCapText = @{ 'F3' = 'DLSS 5'; 'F6' = 'Radio'; 'F7' = '1st person'; 'F9' = 'Perf panel'; 'F10' = 'Menu'; 'F11' = 'HDR shot' }
 function Get-CapText([string]$what, [int]$width = 37) {
     $s = ($what -split ' / |; | \(| \[')[0].Trim()
     foreach ($r in @(@('^Weapon slot ', 'Weapon '), @('Weapon', 'Wpn'), @('vehicle', 'veh'), @('Vehicle', 'Veh'), @('previous', 'prev'), @('Previous', 'Prev'),
@@ -6487,9 +6562,9 @@ $wzNrState.Location = New-Object System.Drawing.Point(2, 0); $wzNrState.Size = N
 $p.Controls.Add($wzNrState)
 # The model for this card: RTX 50 the standard build (in the package), any other card the FP16 build from the
 # GraphicsMods pack, each checked by checksum (bin\graphicsmods.sha256).
-$wzNrDiscord = New-WizardButton $p 'Use DLSS 5: put in the model for my card' 0 56 620 { if (Install-DlssNrForCard $isRtx50) { Update-WizardDlss5; Show-WizardStep (Get-WizardNext) } else { Update-WizardDlss5 } } $true
-$wzNrAdd = New-WizardButton $p 'Add a model I have downloaded (.rar or .dll)...' 0 128 620 { if (Add-DlssNrModel) { Set-WizardNrBuild }; Update-WizardDlss5 } $true
-$wzNrSkip = New-WizardButton $p 'Skip: no DLSS 5' 0 200 620 { Set-ChoiceValue 'dlss_nr' 'off'; Show-WizardStep 'done' } $true
+# brutalz: the files its larp.exe runs (Download DLSS 5, as on the Setup tab); turned on in F10, by F3 or on the NVIDIA tab.
+$wzNrDiscord = New-WizardButton $p 'Download DLSS 5 (745 MB)' 0 56 620 { if (Install-BrutalNr) { Update-WizardDlss5; Show-WizardStep (Get-WizardNext) } else { Update-WizardDlss5 } } $true
+$wzNrSkip = New-WizardButton $p 'Skip: no DLSS 5' 0 128 620 { Show-WizardStep (Get-WizardNext) } $true
 # The build that suits this card, when it is there (else the one that is): the newest for RTX 50, the patched for older.
 function Set-WizardNrBuild {
     $want = if ($isRtx50) { 'standard' } else { 'fp16' }
@@ -6498,10 +6573,11 @@ function Set-WizardNrBuild {
     elseif (Test-DlssNrBuild 'fp16') { Set-ChoiceValue 'dlss_nr_build' 'fp16' }
 }
 function Update-WizardDlss5 {
-    $have = @(@('standard', 'newest (RTX 50)'), @('fp16', 'unlocked (RTX 20, 30 and 40)') | Where-Object { Test-DlssNrBuild $_[0] } | ForEach-Object { $_[1] })
-    $card = if ($isRtx50) { 'Your card is an RTX 50: the standard build suits it (in the package).' } else { 'Your card is older than RTX 50: the FP16 build suits it, from the GraphicsMods pack (GraphicsMods.7z).' }
-    if ($have.Count) { $wzNrState.Text = "Added: $($have -join ', '). $card Next: its calibration."; $wzNrState.ForeColor = $Theme.Good }
-    else { $wzNrState.Text = "Not added yet. $card"; $wzNrState.ForeColor = $Theme.Muted }
+    $card = if ($isRtx50) { 'Your card is an RTX 50: it runs NVIDIA''s signed model.' } else { 'Your card is older than RTX 50: it runs the openNR FP16 build.' }
+    $state = Get-BrutalNrState
+    $wzNrDiscord.Enabled = $state -ne 'both'
+    if ($state -eq 'both') { $wzNrState.Text = "Installed. $card Turn it on with F3 in play, in F10 or on the NVIDIA tab."; $wzNrState.ForeColor = $Theme.Good }
+    else { $wzNrState.Text = "Not installed. $card"; $wzNrState.ForeColor = $Theme.Muted }
 }
 
 $p = New-WizardStep 'dlss5tone'
@@ -6706,7 +6782,8 @@ function Get-WizardNext {
     # The DualSense's page only for a controller player who picked a DualSense on the Controls page.
     # DLSS 5 only on an NVIDIA card, and its calibration only once a model is added.
     if ($next -eq 'dlss5' -and -not $isNvidia) { $i++; $next = $wzOrder[$i + 1] }
-    if ($next -eq 'dlss5tone' -and -not ((Test-DlssNrBuild 'standard') -or (Test-DlssNrBuild 'fp16'))) { $i++; $next = $wzOrder[$i + 1] }
+    # brutalz: larp-more-better's calibration page sets rows its larp.exe never read: always passed over.
+    if ($next -eq 'dlss5tone') { $i++; $next = $wzOrder[$i + 1] }
     if ($next -eq 'dualsense' -and ((Get-Choice 'kbm_controls') -eq 'on' -or (Get-WizardPadType) -ne 'ps')) { $i++; $next = $wzOrder[$i + 1] }
     $next
 }
