@@ -337,6 +337,7 @@ pub fn status() -> String {
     if requested != applied {
         text.push_str(&format!(" Pending {}.", scale_name(requested)));
     }
+    text.push_str(presr::fallback_note());
     text
 }
 

@@ -8,7 +8,14 @@ Base: larp-more-better v0.6.3 (`af6892c`, engine `e605cbd`), unchanged apart fro
   with its own history, shown what the pass before it gave. With Pre-SR all passes run at the render size and DLSS
   Super Resolution then upscales the result; with Final they run on the finished picture. A pass NGX refuses leaves
   the picture as the passes before it gave it.
-- Pre-SR is no longer called experimental.
+- **Pre-SR is the default DLSS 5 Mode** (it was Final), shown as "Pre-SR (Recommended)" in F10 and "pre-sr
+  (Recommended)" in the launcher, and no longer called experimental. A mode picked before is kept. Where Pre-SR
+  cannot run (Ray Reconstruction, FSR, XeSS, or it failed in this run) DLSS 5 runs as Final and the status says so;
+  before, picking Pre-SR there left DLSS 5 off.
+- Why: RTX 4090, 4K, DLSS Balanced, FG 3x, strength 1.0, camera turning in one place, two cycles of 12 s each, fps /
+  1% low: off 134 / 121, Pre-SR 1x 119 / 104, Pre-SR 2x 108 / 100, Final 1x 103 / 83, Hybrid 1x 94 / 83.
+- Checked in play with the mode left at its default: DLSS runs Pre-SR; switching to FSR in F10, and a start with Ray
+  Reconstruction, run Final.
 - DLSS 5 Mode has a third choice, **Pre Post NR Hybrid** (experimental; `pre-post-hybrid` in settings.ini): DLSS 5
   runs before the upscaler (as many passes as DLSS 5 Passes asks) and then once more on the upscaled picture. The
   first stage changes light, shade and skin at the render size; the second adds fine detail only the upscaled

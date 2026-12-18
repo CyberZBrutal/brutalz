@@ -2247,7 +2247,8 @@ function Get-RowItems([string]$key) {
     $r = Get-GameRow $key
     if (-not $r) { return $null }
     $items = [System.Collections.Generic.List[object]]::new()
-    foreach ($v in $r.Items) { $items.Add(@($(if ($v -eq 'default') { 'Default (the game''s)' } else { $v }), $v)) }
+    $named = if ($key -eq 'neural_rendering_mode') { @{ 'default' = 'Default (pre-sr)'; 'pre-sr' = 'pre-sr (Recommended)' } } else { @{ 'default' = 'Default (the game''s)' } }
+    foreach ($v in $r.Items) { $items.Add(@($(if ($named.ContainsKey($v)) { $named[$v] } else { $v }), $v)) }
     if ($items.Count -eq 0) { $items.Add(@('Default (the game''s)', 'default')) }
     , $items.ToArray()
 }
@@ -2826,10 +2827,10 @@ $script:y = $top
 $dlssNoteY = $script:y
 Start-Group
 Add-Heading 'DLSS 5: Neural Rendering (experimental)'
-Add-RowChoice 'neural_rendering' 'Runs NVIDIA''s DLSS 5 model on the finished picture, before frame generation (so generated frames get it too). Needs DLSS as the upscaler and the DLSS 5 files (Setup tab). F3 in play switches it on or off; also in F10. From VODKA.'
+Add-RowChoice 'neural_rendering' 'Runs NVIDIA''s DLSS 5 model on the picture, before frame generation (so generated frames get it too). Needs DLSS as the upscaler and the DLSS 5 files (Setup tab). F3 in play switches it on or off; also in F10. From VODKA.'
 Add-RowChoice 'neural_rendering_scale' 'The model''s working size. Measured on an RTX 4090 at 4K (DLSS Performance, FG 2x): 50% costs about 6 fps and keeps the 1% low steady; 100% costs about 14 fps and stutters.'
 Add-RowChoice 'neural_rendering_strength' 'How strongly DLSS 5 changes the picture (brutalz). 1.0 is the model''s own look; each step up multiplies its changes of light and colour. No fps cost. Also in F10.'
-Add-RowChoice 'neural_rendering_mode' 'Where DLSS 5 runs (brutalz). final: on the finished picture, as before. pre-sr: on the scene at its render size, before DLSS Super Resolution upscales it. pre-post-hybrid (experimental): both, the passes at the render size and then one more on the upscaled picture. Pre-SR and the hybrid need DLSS without Ray Reconstruction. Also in F10.'
+Add-RowChoice 'neural_rendering_mode' 'Where DLSS 5 runs (brutalz). pre-sr (recommended, the default): on the scene at its render size, before DLSS Super Resolution upscales it. final: on the finished picture; costs more. pre-post-hybrid (experimental): both, the passes at the render size and then one more on the upscaled picture. With Ray Reconstruction, FSR or XeSS, Pre-SR runs as final. Also in F10.'
 Add-RowChoice 'neural_rendering_passes' 'How many times DLSS 5 runs on each frame (brutalz), 1x to 3x: each pass is shown what the one before it gave. With pre-sr all passes run at the render size and the result is then upscaled; with final they run on the finished picture. Each pass costs about as much as the first. Also in F10.'
 $nrFilesNote = Add-Label '' $script:y ($script:col + 10) 540 $true 36
 $nrFilesNote.ForeColor = $Theme.Warn

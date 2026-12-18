@@ -37,27 +37,56 @@ const VIEWS_PER_FRAME: u32 = VIEWS_PER_DISPATCH * (1 + 2 * MAX_PASSES);
 /// the title ever has in flight.
 const VIEW_RING: u32 = 64;
 
-/// `neural_rendering_mode`: 0 final, 1 pre-sr, 2 pre-post hybrid.
-static MODE: AtomicU32 = AtomicU32::new(0);
+/// `neural_rendering_mode`: 0 final, 1 pre-sr (the default), 2 pre-post hybrid.
+static MODE: AtomicU32 = AtomicU32::new(PRE_SR);
+const PRE_SR: u32 = 1;
 static PRE_GIVEN_UP: OnceLock<String> = OnceLock::new();
 static PRE_EVALUATED: AtomicU64 = AtomicU64::new(0);
 
 /// `neural_rendering_mode`: 0 on the finished picture, 1 before the
 /// upscaler, 2 both (Pre Post NR Hybrid: the passes before the upscaler,
-/// then one more on the finished picture).
+/// then one more on the finished picture). Pre-SR unless asked.
 pub fn ask_mode(mode: Option<f64>) {
-    let mode = mode.filter(|v| v.is_finite()).map_or(0, |v| v.round().clamp(0.0, 2.0) as u32);
+    let mode = mode.filter(|v| v.is_finite()).map_or(PRE_SR, |v| v.round().clamp(0.0, 2.0) as u32);
     MODE.store(mode, Relaxed);
 }
 
-/// DLSS 5 is asked to run before the upscaler (Pre-SR or the hybrid).
-pub fn pre_sr_asked() -> bool {
-    MODE.load(Relaxed) >= 1
+/// Whether Pre-SR can run: DLSS Super Resolution is the upscaler (not Ray
+/// Reconstruction, FSR or XeSS) and Pre-SR has not failed in this run.
+fn pre_sr_can() -> bool {
+    crate::dlss::effective_upscaler() == crate::dlss::DLSS && PRE_GIVEN_UP.get().is_none()
 }
 
-/// DLSS 5 is asked to run on the finished picture (Final or the hybrid).
+/// What runs for what is asked: Pre-SR where it can, else Final, so the
+/// default leaves no one without DLSS 5.
+fn mode_for(asked: u32, can: impl FnOnce() -> bool) -> u32 {
+    if asked == PRE_SR && !can() { 0 } else { asked }
+}
+
+fn mode() -> u32 {
+    mode_for(MODE.load(Relaxed), pre_sr_can)
+}
+
+/// Pre-SR is asked and Final runs in its place: said after Final's status.
+pub(super) fn fallback_note() -> &'static str {
+    if MODE.load(Relaxed) != PRE_SR || pre_sr_can() {
+        ""
+    } else if PRE_GIVEN_UP.get().is_some() {
+        " As Final: Pre-SR failed (see the log)."
+    } else {
+        " As Final: Pre-SR needs DLSS without Ray Reconstruction."
+    }
+}
+
+/// DLSS 5 is to run before the upscaler (Pre-SR or the hybrid).
+pub fn pre_sr_asked() -> bool {
+    mode() >= 1
+}
+
+/// DLSS 5 is to run on the finished picture (Final, the hybrid, or Pre-SR
+/// where it cannot run).
 pub fn final_asked() -> bool {
-    MODE.load(Relaxed) != 1
+    mode() != 1
 }
 
 /// Both: the Pre Post NR Hybrid.
@@ -606,15 +635,20 @@ mod tests {
     }
 
     #[test]
-    fn the_mode_is_final_unless_asked() {
+    fn the_mode_is_pre_sr_unless_asked_and_final_where_it_cannot_run() {
         ask_mode(None);
-        assert!(!pre_sr_asked());
-        ask_mode(Some(1.0));
-        assert!(pre_sr_asked());
-        assert!(!final_asked() && !hybrid_asked());
+        assert_eq!(MODE.load(Relaxed), PRE_SR);
+        assert_eq!(mode_for(PRE_SR, || true), PRE_SR);
+        assert_eq!(mode_for(PRE_SR, || false), 0);
+        assert_eq!(mode_for(0, || true), 0);
+        assert_eq!(mode_for(2, || false), 2);
+        // No upscaler answers in a test: Final, and the status says why.
+        assert!(!pre_sr_asked() && final_asked() && !hybrid_asked());
+        assert!(fallback_note().contains("Ray Reconstruction"));
         ask_mode(Some(2.0));
         assert!(pre_sr_asked() && final_asked() && hybrid_asked());
         ask_mode(Some(0.0));
         assert!(!pre_sr_asked() && final_asked());
+        assert_eq!(fallback_note(), "");
     }
 }

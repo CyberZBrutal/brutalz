@@ -125,7 +125,7 @@ impl Target {
             Target::NeuralRendering => Some("off"),
             Target::NeuralRenderingScale => Some("100%"),
             Target::NeuralRenderingStrength => Some("1.0"),
-            Target::NeuralRenderingMode => Some("final"),
+            Target::NeuralRenderingMode => Some("pre-sr"),
             Target::NeuralRenderingPasses => Some("1x"),
         }
     }
@@ -569,7 +569,7 @@ pub const SETTINGS: &[Setting] = &[
         key: "neural_rendering_mode",
         page: Page::Picture,
         label: "Neural Rendering mode",
-        about: "Where DLSS 5 runs (brutalz): final on the finished picture; pre-sr on the scene at its render size, before DLSS Super Resolution upscales it; pre-post-hybrid (experimental) both: the passes at the render size, then one more on the upscaled picture. Pre-SR and the hybrid need DLSS without Ray Reconstruction.",
+        about: "Where DLSS 5 runs (brutalz): pre-sr (recommended, the default) on the scene at its render size, before DLSS Super Resolution upscales it; final on the finished picture; pre-post-hybrid (experimental) both: the passes at the render size, then one more on the upscaled picture. With Ray Reconstruction, FSR or XeSS, Pre-SR runs as final.",
         target: Target::NeuralRenderingMode,
         choices: &[c("final", 0.0), c("pre-sr", 1.0), c("pre-post-hybrid", 2.0)],
         when: When::Now,
