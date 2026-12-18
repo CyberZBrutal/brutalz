@@ -2297,7 +2297,7 @@ $notSaved = @('resolution', 'borderless', 'vehicle_camera', 'vram_limit', 'profi
 # The HDR tone mapping rows are the Display tab's, shown once HDR is on.
 $hdrRowKeys = @('hdr_tonemap', 'hdr_peak_nits', 'hdr_game_nits', 'hdr_dither', 'hdr_vignette', 'hdr_black_floor', 'hdr_exposure', 'hdr_highlights', 'hdr_shadows', 'hdr_contrast', 'hdr_saturation', 'hdr_highlight_saturation', 'hdr_blowout', 'hdr_hue_correction', 'hdr_grade_strength', 'hdr_white_clip', 'hdr_gamma_correction', 'hdr_hue_processor', 'hdr_per_channel')
 $notHere = @('resolution', 'borderless', 'vehicle_camera', 'vram_limit', 'profile_quality', 'language',
-    'neural_rendering', 'neural_rendering_scale', 'neural_rendering_strength', 'neural_rendering_mode',
+    'neural_rendering', 'neural_rendering_scale', 'neural_rendering_strength', 'neural_rendering_mode', 'neural_rendering_passes',
     'upscaler', 'upscaler_mode', 'upscaler_sharpening', 'texture_bias', 'frame_generation', 'frame_generator', 'rr_mode', 'rr_preset', 'reflex', 'antilag2') + $hdrRowKeys
 $visualDir = Join-Path $presetDir 'launcher'
 $presetRows = @('quality_preset', 'rt_preset')
@@ -2829,7 +2829,8 @@ Add-Heading 'DLSS 5: Neural Rendering (experimental)'
 Add-RowChoice 'neural_rendering' 'Runs NVIDIA''s DLSS 5 model on the finished picture, before frame generation (so generated frames get it too). Needs DLSS as the upscaler and the DLSS 5 files (Setup tab). F3 in play switches it on or off; also in F10. From VODKA.'
 Add-RowChoice 'neural_rendering_scale' 'The model''s working size. Measured on an RTX 4090 at 4K (DLSS Performance, FG 2x): 50% costs about 6 fps and keeps the 1% low steady; 100% costs about 14 fps and stutters.'
 Add-RowChoice 'neural_rendering_strength' 'How strongly DLSS 5 changes the picture (brutalz). 1.0 is the model''s own look; each step up multiplies its changes of light and colour. No fps cost. Also in F10.'
-Add-RowChoice 'neural_rendering_mode' 'Where DLSS 5 runs (brutalz). final: on the finished picture, as before. pre-sr (experimental): on the scene at its render size, before DLSS Super Resolution upscales it. Needs DLSS without Ray Reconstruction. Also in F10.'
+Add-RowChoice 'neural_rendering_mode' 'Where DLSS 5 runs (brutalz). final: on the finished picture, as before. pre-sr: on the scene at its render size, before DLSS Super Resolution upscales it. Needs DLSS without Ray Reconstruction. Also in F10.'
+Add-RowChoice 'neural_rendering_passes' 'How many times DLSS 5 runs on each frame (brutalz), 1x to 3x: each pass is shown what the one before it gave. With pre-sr all passes run at the render size and the result is then upscaled; with final they run on the finished picture. Each pass costs about as much as the first. Also in F10.'
 $nrFilesNote = Add-Label '' $script:y ($script:col + 10) 540 $true 36
 $nrFilesNote.ForeColor = $Theme.Warn
 $script:y += 40

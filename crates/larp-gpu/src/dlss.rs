@@ -2304,7 +2304,7 @@ pub extern "system" fn dispatch(context: *mut *mut c_void, desc: *const u8) -> u
             }
         }
         crate::barriers::flush(list);
-        // brutalz: DLSS 5 before the upscaler (Pre-SR, experimental): Super
+        // brutalz: DLSS 5 before the upscaler (Pre-SR): Super
         // Resolution takes a copy of the colour with the model's change on it.
         let color = if try_rr {
             None

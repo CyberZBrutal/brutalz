@@ -1,5 +1,4 @@
-//! brutalz: DLSS 5 neural rendering before the upscaler ("Pre-SR"),
-//! experimental. In place of the present's pass (`super::present`, on the
+//! brutalz: DLSS 5 neural rendering before the upscaler ("Pre-SR"). In place of the present's pass (`super::present`, on the
 //! finished picture), the model runs at the title's DLSS Super Resolution
 //! dispatch, on the scene at its render size, before it is upscaled: the
 //! upscaler takes a copy of the title's colour with the model's change laid
@@ -31,8 +30,9 @@ const WRITE: D3D12_RESOURCE_STATES = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
 
 /// Views a dispatch takes: four read, one written.
 const VIEWS_PER_DISPATCH: u32 = 5;
-/// Three dispatches a frame.
-const VIEWS_PER_FRAME: u32 = VIEWS_PER_DISPATCH * 3;
+/// A frame's dispatches: the measure, then an encode and a resolve for
+/// each pass.
+const VIEWS_PER_FRAME: u32 = VIEWS_PER_DISPATCH * (1 + 2 * MAX_PASSES);
 /// Frames whose views are kept before they are written again: more than
 /// the title ever has in flight.
 const VIEW_RING: u32 = 64;
@@ -59,7 +59,7 @@ pub(super) fn status(applied: f32) -> String {
     if applied == 0.0 {
         return "Pre-SR: waiting for DLSS Super Resolution (not with Ray Reconstruction, FSR or XeSS).".into();
     }
-    format!("Pre-SR active at {} of the render size.", scale_name(applied))
+    format!("Pre-SR active at {} of the render size{}.", scale_name(applied), passes_name(passes()))
 }
 
 /// What the upscaler's dispatch hands Pre-SR: the title's resources, as
@@ -75,15 +75,23 @@ pub(crate) struct PreSrInputs<'a> {
     pub(crate) reset: bool,
 }
 
-/// Our textures, each at rest in the state named.
+/// A pass's textures, each at rest in the state named.
 #[derive(Clone)]
-struct Textures {
+struct PreLink {
     /// READ.
     proxy: ID3D12Resource,
     /// WRITE.
     model: ID3D12Resource,
-    /// READ: what the upscaler takes.
+    /// READ: what the next pass is shown; the last pass's, what the
+    /// upscaler takes.
     copy: ID3D12Resource,
+}
+
+/// Our textures, each at rest in the state named.
+#[derive(Clone)]
+struct Textures {
+    /// Each pass's, in order.
+    links: Vec<PreLink>,
     /// READ, written in turn.
     exposure: [ID3D12Resource; 2],
 }
@@ -93,6 +101,7 @@ struct Made {
     render: [u32; 2],
     work: [u32; 2],
     copy: [u32; 2],
+    passes: u32,
 }
 
 struct PrePass {
@@ -272,8 +281,9 @@ struct PreSr {
     pass: PrePass,
     made: Option<Made>,
     textures: Option<Textures>,
-    feature: Option<Arc<runtime::Feature>>,
-    /// Nothing was evaluated with the feature yet, or a frame was missed.
+    /// One for each pass, in order (none until they are made).
+    features: Vec<Arc<runtime::Feature>>,
+    /// Nothing was evaluated with the features yet, or a frame was missed.
     gap: bool,
     /// Frames recorded: which exposure texture is written, which views slot.
     frames: u64,
@@ -320,7 +330,7 @@ pub(crate) fn record(list: &HostList, state: &mut crate::draw::State, i: PreSrIn
                     pass,
                     made: None,
                     textures: None,
-                    feature: None,
+                    features: Vec::new(),
                     gap: true,
                     frames: 0,
                     failures: 0,
@@ -339,22 +349,30 @@ pub(crate) fn record(list: &HostList, state: &mut crate::draw::State, i: PreSrIn
     let color_desc = unsafe { i.color.GetDesc() };
     let render = [i.render[0].max(1), i.render[1].max(1)];
     let work = work_size(render, applied);
-    let made = Made { render, work, copy: [color_desc.Width as u32, color_desc.Height] };
+    let passes = passes() as usize;
+    let made = Made { render, work, copy: [color_desc.Width as u32, color_desc.Height], passes: passes as u32 };
     if s.made != Some(made) {
         // Lists still to run hold the old ones.
         s.textures = None;
-        s.feature = None;
+        s.features = Vec::new();
         s.made = None;
-        if !fits_budget(host.video_memory(), made.copy, work) {
+        if !fits_budget(host.video_memory(), made.copy, work, made.passes) {
             pre_give_up("Insufficient local GPU memory for Neural Rendering".to_owned());
             return None;
         }
         let uav = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
         let textures = (|| {
+            let links = (0..passes)
+                .map(|_| {
+                    Ok::<_, String>(PreLink {
+                        proxy: texture(host, work, PROXY_FORMAT, uav, READ)?,
+                        model: texture(host, work, PROXY_FORMAT, uav, WRITE)?,
+                        copy: texture(host, made.copy, COPY_FORMAT, uav, READ)?,
+                    })
+                })
+                .collect::<Result<Vec<_>, String>>()?;
             Ok::<_, String>(Textures {
-                proxy: texture(host, work, PROXY_FORMAT, uav, READ)?,
-                model: texture(host, work, PROXY_FORMAT, uav, WRITE)?,
-                copy: texture(host, made.copy, COPY_FORMAT, uav, READ)?,
+                links,
                 exposure: [
                     texture(host, [1, 1], EXPOSURE_FORMAT, uav, READ)?,
                     texture(host, [1, 1], EXPOSURE_FORMAT, uav, READ)?,
@@ -374,7 +392,7 @@ pub(crate) fn record(list: &HostList, state: &mut crate::draw::State, i: PreSrIn
         }
     }
     let tuning = Tuning::DEFAULT;
-    if s.feature.is_none() {
+    if s.features.is_empty() {
         let session = match shared_session(host) {
             Ok(session) => session,
             Err(why) => {
@@ -382,32 +400,41 @@ pub(crate) fn record(list: &HostList, state: &mut crate::draw::State, i: PreSrIn
                 return None;
             }
         };
-        let mut inner = match runtime::Feature::prepare(&session, |map| configure_creation(map, work, &tuning)) {
-            Ok(feature) => feature,
-            Err(why) => {
-                pre_give_up(why.into());
-                return None;
+        let mut inners = Vec::with_capacity(passes);
+        for _ in 0..passes {
+            match runtime::Feature::prepare(&session, |map| configure_creation(map, work, &tuning)) {
+                Ok(feature) => inners.push(feature),
+                Err(why) => {
+                    pre_give_up(why.into());
+                    return None;
+                }
             }
-        };
-        let result = list.foreign(|| inner.create(&list.list));
+        }
+        let results: Vec<u32> = list.foreign(|| inners.iter_mut().map(|inner| inner.create(&list.list)).collect());
         state.after_foreign(list);
-        let inner = Arc::new(inner);
-        list.hold(Box::new(inner.clone()));
-        if !succeeded(result) || !inner.created() {
+        let inners: Vec<_> = inners.into_iter().map(Arc::new).collect();
+        list.hold(Box::new(inners.clone()));
+        let refused = results.iter().copied().find(|code| !succeeded(*code));
+        if refused.is_some() || inners.iter().any(|inner| !inner.created()) {
+            let result = refused.unwrap_or(0);
             pre_give_up(if result == runtime::OUT_OF_DATE { runtime::UPDATE.into() } else { feature_creation_error(result) });
             return None;
         }
         tracing::info!(
             render = format_args!("{}x{}", render[0], render[1]),
             model = format_args!("{}x{}", work[0], work[1]),
+            passes,
             colour = format_args!("{}x{} format {}", made.copy[0], made.copy[1], color_desc.Format.0),
-            "DLSS 5 Pre-SR: feature made (experimental; evaluated from the next frame, before DLSS Super Resolution)"
+            "DLSS 5 Pre-SR: features made (evaluated from the next frame, before DLSS Super Resolution)"
         );
-        s.feature = Some(inner);
+        s.features = inners;
         s.gap = true;
         return None;
     }
-    let (Some(feature), Some(textures)) = (s.feature.clone(), s.textures.clone()) else { return None };
+    let Some(textures) = s.textures.clone().filter(|t| t.links.len() == passes && s.features.len() == passes) else {
+        return None;
+    };
+    let features = s.features.clone();
     let frame_index = s.frames;
     s.frames += 1;
     let slot = (frame_index % u64::from(VIEW_RING)) as u32 * VIEWS_PER_FRAME;
@@ -424,7 +451,11 @@ pub(crate) fn record(list: &HostList, state: &mut crate::draw::State, i: PreSrIn
         serial: 0,
         hold: Box::new(()),
     };
-    let frame = Frame { proxy: &textures.proxy, model: &textures.model, inputs: &inputs, size: work, reset };
+    let frames: Vec<Frame> = textures
+        .links
+        .iter()
+        .map(|link| Frame { proxy: &link.proxy, model: &link.model, inputs: &inputs, size: work, reset })
+        .collect();
     let constants = PreConstants {
         mode: 0,
         reset: u32::from(reset),
@@ -435,80 +466,91 @@ pub(crate) fn record(list: &HostList, state: &mut crate::draw::State, i: PreSrIn
     };
     let device = &host.device;
     let t = &textures;
-    let colour = Some((i.color, color_desc.Format));
+    let colour = (i.color, color_desc.Format);
     let l = &list.list;
     crate::cardzones::own(list, "layer: DLSS 5 Pre-SR");
     // SAFETY: an open list; the title's colour, depth and motion vectors in
     // the state the upscaler reads them in; our textures at rest before
     // and after; the list holds all of them until it has run.
-    let evaluated = list.foreign(|| unsafe {
-        l.ResourceBarrier(&[
-            transition(&t.exposure[this], READ, WRITE),
-            transition(&t.proxy, READ, WRITE),
-        ]);
+    let results: Vec<u32> = list.foreign(|| unsafe {
+        l.ResourceBarrier(&[transition(&t.exposure[this], READ, WRITE)]);
         s.pass.dispatch(
             device,
             l,
             slot,
-            [colour, None, None, Some((&t.exposure[last], EXPOSURE_FORMAT))],
+            [Some(colour), None, None, Some((&t.exposure[last], EXPOSURE_FORMAT))],
             (&t.exposure[this], EXPOSURE_FORMAT),
             &constants,
             [8, 8],
         );
         l.ResourceBarrier(&[transition(&t.exposure[this], WRITE, READ)]);
-        s.pass.dispatch(
-            device,
-            l,
-            slot + VIEWS_PER_DISPATCH,
-            [colour, None, None, Some((&t.exposure[this], EXPOSURE_FORMAT))],
-            (&t.proxy, PROXY_FORMAT),
-            &PreConstants { mode: 1, ..constants },
-            work,
-        );
-        l.ResourceBarrier(&[transition(&t.proxy, WRITE, READ)]);
-        let evaluated = feature.evaluate(l, |map| set_evaluation(map, &frame, &tuning));
-        if succeeded(evaluated) {
-            l.ResourceBarrier(&[transition(&t.model, WRITE, READ), transition(&t.copy, READ, WRITE)]);
+        let exposure = Some((&t.exposure[this], EXPOSURE_FORMAT));
+        let mut results = Vec::with_capacity(passes);
+        // Each pass is shown what the pass before it gave (the first, the
+        // title's colour), in the scene's own light.
+        for (k, link) in t.links.iter().enumerate() {
+            let source = match k.checked_sub(1) {
+                None => colour,
+                Some(j) => (&t.links[j].copy, COPY_FORMAT),
+            };
+            let at = slot + VIEWS_PER_DISPATCH * (1 + 2 * k as u32);
+            l.ResourceBarrier(&[transition(&link.proxy, READ, WRITE)]);
             s.pass.dispatch(
                 device,
                 l,
-                slot + 2 * VIEWS_PER_DISPATCH,
-                [
-                    colour,
-                    Some((&t.proxy, PROXY_FORMAT)),
-                    Some((&t.model, PROXY_FORMAT)),
-                    Some((&t.exposure[this], EXPOSURE_FORMAT)),
-                ],
-                (&t.copy, COPY_FORMAT),
+                at,
+                [Some(source), None, None, exposure],
+                (&link.proxy, PROXY_FORMAT),
+                &PreConstants { mode: 1, ..constants },
+                work,
+            );
+            l.ResourceBarrier(&[transition(&link.proxy, WRITE, READ)]);
+            let evaluated = features[k].evaluate(l, |map| set_evaluation(map, &frames[k], &tuning));
+            results.push(evaluated);
+            if !succeeded(evaluated) {
+                break;
+            }
+            l.ResourceBarrier(&[transition(&link.model, WRITE, READ), transition(&link.copy, READ, WRITE)]);
+            s.pass.dispatch(
+                device,
+                l,
+                at + VIEWS_PER_DISPATCH,
+                [Some(source), Some((&link.proxy, PROXY_FORMAT)), Some((&link.model, PROXY_FORMAT)), exposure],
+                (&link.copy, COPY_FORMAT),
                 &PreConstants { mode: 2, ..constants },
                 render,
             );
-            l.ResourceBarrier(&[transition(&t.model, READ, WRITE), transition(&t.copy, WRITE, READ)]);
+            l.ResourceBarrier(&[transition(&link.model, READ, WRITE), transition(&link.copy, WRITE, READ)]);
         }
-        evaluated
+        results
     });
     state.after_foreign(list);
-    list.hold(Box::new((feature, textures.clone(), i.color.clone(), i.depth.clone(), i.vectors.clone())));
-    if succeeded(evaluated) {
+    list.hold(Box::new((features, textures.clone(), i.color.clone(), i.depth.clone(), i.vectors.clone())));
+    // The passes that gave a copy, in order: the last of them is upscaled.
+    let done = results.iter().take_while(|code| succeeded(**code)).count();
+    let given = done.checked_sub(1).map(|k| textures.links[k].copy.as_raw());
+    if done == passes {
         s.gap = false;
         s.failures = 0;
         ACTIVE_SCALE.store(applied.to_bits(), Relaxed);
         if PRE_EVALUATED.fetch_add(1, Relaxed) == 0 {
             tracing::info!(
                 render = format_args!("{}x{}", render[0], render[1]),
-                depth = ?frame_region(&frame, false),
-                motion_vectors = ?frame_region(&frame, true),
+                passes,
+                depth = ?frame_region(&frames[0], false),
+                motion_vectors = ?frame_region(&frames[0], true),
                 "DLSS 5 Pre-SR: the first frame was evaluated"
             );
         }
-        Some(textures.copy.as_raw())
     } else {
+        let evaluated = results.get(done).copied().unwrap_or(0);
         s.gap = true;
         s.failures += 1;
         if s.failures == 1 {
             tracing::warn!(
                 result = format_args!("{evaluated:#x}"),
-                "DLSS 5 Pre-SR: NGX refused an evaluation; the upscaler takes the title's colour"
+                pass = done + 1,
+                "DLSS 5 Pre-SR: NGX refused an evaluation; the upscaler takes what the passes before it gave"
             );
         }
         if evaluated == runtime::OUT_OF_DATE {
@@ -516,8 +558,8 @@ pub(crate) fn record(list: &HostList, state: &mut crate::draw::State, i: PreSrIn
         } else if s.failures >= GIVE_UP_AFTER {
             pre_give_up(format!("NGX refused {GIVE_UP_AFTER} evaluations in a row (last {evaluated:#x})"));
         }
-        None
     }
+    given
 }
 
 #[cfg(test)]
@@ -534,6 +576,18 @@ mod tests {
     #[test]
     fn the_constants_fill_the_root_signature_words() {
         assert_eq!(PRE_CONSTANT_WORDS, 8);
+    }
+
+    #[test]
+    fn passes_are_one_to_three() {
+        for (asked, want) in [(None, 1), (Some(0.0), 1), (Some(2.0), 2), (Some(3.0), 3), (Some(9.0), 3), (Some(f64::NAN), 1)] {
+            ask_passes(asked);
+            assert_eq!(passes(), want, "{asked:?}");
+        }
+        ask_passes(None);
+        assert_eq!(passes_name(1), "");
+        assert_eq!(passes_name(3), ", 3 passes");
+        assert_eq!(VIEWS_PER_FRAME, 35);
     }
 
     #[test]

@@ -58,6 +58,7 @@ pub enum SettingId {
     Dlss5Scale,
     Dlss5Strength,
     Dlss5Mode,
+    Dlss5Passes,
     StreamlineFg,
     Reflex,
     RtQuality,
@@ -75,7 +76,7 @@ pub enum SettingId {
     PadChord,
 }
 
-pub const SETTING_COUNT: usize = 25;
+pub const SETTING_COUNT: usize = 26;
 
 impl SettingId {
     pub const ALL: [SettingId; SETTING_COUNT] = [
@@ -89,6 +90,7 @@ impl SettingId {
         SettingId::Dlss5Scale,
         SettingId::Dlss5Strength,
         SettingId::Dlss5Mode,
+        SettingId::Dlss5Passes,
         SettingId::StreamlineFg,
         SettingId::Reflex,
         SettingId::RtQuality,
@@ -315,8 +317,23 @@ pub const CATALOG: [SettingSpec; SETTING_COUNT] = [
         options: &["Final", "Pre-SR"],
         default: 0,
         blurb: [
-            "Final: on the finished picture. Pre-SR (experimental):",
-            "before DLSS upscales it, at the render size. Not with RR.",
+            "Final: on the finished picture. Pre-SR: before DLSS",
+            "upscales it, at the render size. Not with RR.",
+        ],
+    },
+    SettingSpec {
+        id: SettingId::Dlss5Passes,
+        label: "DLSS 5 Passes",
+        home: Tab::Upscaling,
+        quick: true,
+        advanced: false,
+        when: When::Now,
+        control: Control::Choice,
+        options: &["1x", "2x", "3x"],
+        default: 0,
+        blurb: [
+            "DLSS 5 runs again on what it gave. Pre-SR: all at the",
+            "render size, then upscaled. Each pass costs like the first.",
         ],
     },
     SettingSpec {
@@ -680,14 +697,14 @@ mod tests {
     }
 
     #[test]
-    fn every_tab_has_rows_and_quick_holds_fourteen() {
+    fn every_tab_has_rows_and_quick_holds_fifteen() {
         for tab in Tab::ALL {
             for advanced in [false, true] {
                 let rows = Rows::for_tab(tab, advanced);
-                assert!(!rows.is_empty() && rows.len() <= 14, "{tab:?} {advanced}");
+                assert!(!rows.is_empty() && rows.len() <= 15, "{tab:?} {advanced}");
             }
         }
-        assert_eq!(Rows::for_tab(Tab::Quick, false).len(), 14);
+        assert_eq!(Rows::for_tab(Tab::Quick, false).len(), 15);
     }
 
     #[test]
@@ -708,6 +725,7 @@ mod tests {
                 SettingId::Dlss5Scale,
                 SettingId::Dlss5Strength,
                 SettingId::Dlss5Mode,
+                SettingId::Dlss5Passes,
                 SettingId::Reflex,
                 SettingId::Refresh,
                 SettingId::HdrPeak,

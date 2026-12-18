@@ -84,6 +84,9 @@ pub enum Target {
     /// Where it runs (`larp_gpu::dlss::nr::ask_mode`, brutalz): 0 on the
     /// finished picture, 1 before the upscaler (Pre-SR).
     NeuralRenderingMode,
+    /// How many times it runs on each frame (`larp_gpu::dlss::nr::ask_passes`,
+    /// brutalz): 1 to 3.
+    NeuralRenderingPasses,
     /// A size, two u32 fields of the title's settings block: the width at
     /// `width_at`, the height at `height_at`. Its choices' values are
     /// [`size`]'s.
@@ -123,6 +126,7 @@ impl Target {
             Target::NeuralRenderingScale => Some("100%"),
             Target::NeuralRenderingStrength => Some("1.0"),
             Target::NeuralRenderingMode => Some("final"),
+            Target::NeuralRenderingPasses => Some("1x"),
         }
     }
 
@@ -152,7 +156,8 @@ impl Target {
             | Target::NeuralRendering
             | Target::NeuralRenderingScale
             | Target::NeuralRenderingStrength
-            | Target::NeuralRenderingMode => false,
+            | Target::NeuralRenderingMode
+            | Target::NeuralRenderingPasses => false,
         }
     }
 }
@@ -564,9 +569,19 @@ pub const SETTINGS: &[Setting] = &[
         key: "neural_rendering_mode",
         page: Page::Picture,
         label: "Neural Rendering mode",
-        about: "Where DLSS 5 runs (brutalz): final on the finished picture; pre-sr (experimental) on the scene at its render size, before DLSS Super Resolution upscales it. Pre-SR needs DLSS without Ray Reconstruction.",
+        about: "Where DLSS 5 runs (brutalz): final on the finished picture; pre-sr on the scene at its render size, before DLSS Super Resolution upscales it. Pre-SR needs DLSS without Ray Reconstruction.",
         target: Target::NeuralRenderingMode,
         choices: &[c("final", 0.0), c("pre-sr", 1.0)],
+        when: When::Now,
+        env: None,
+    },
+    Setting {
+        key: "neural_rendering_passes",
+        page: Page::Picture,
+        label: "Neural Rendering passes",
+        about: "How many times DLSS 5 runs on each frame (brutalz), 1x to 3x: each pass is shown what the one before it gave. With pre-sr the passes run at the render size, before DLSS Super Resolution upscales the result; with final they run on the finished picture. Each pass costs about as much as the first.",
+        target: Target::NeuralRenderingPasses,
+        choices: &[c("1x", 1.0), c("2x", 2.0), c("3x", 3.0)],
         when: When::Now,
         env: None,
     },

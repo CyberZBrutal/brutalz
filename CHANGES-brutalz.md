@@ -2,6 +2,18 @@
 
 Base: larp-more-better v0.6.3 (`af6892c`, engine `e605cbd`), unchanged apart from what is listed here.
 
+## Unreleased
+- F10: new row **DLSS 5 Passes**, 1x, 2x or 3x, live (Quick, after DLSS 5 Mode, and the Upscaling & FG tab;
+  `neural_rendering_passes` in settings.ini and the launcher's In-game tab). Each pass is a DLSS 5 model of its own,
+  with its own history, shown what the pass before it gave. With Pre-SR all passes run at the render size and DLSS
+  Super Resolution then upscales the result; with Final they run on the finished picture. A pass NGX refuses leaves
+  the picture as the passes before it gave it.
+- Pre-SR is no longer called experimental.
+- The Quick tab now has 15 rows.
+- Checked on an RTX 4090 at 4K (render 2224x1248, FG 3x, DLSS 5 at 100%, strength 1.0), each switch in F10 while
+  playing: Pre-SR 134, 112, 99 fps at 1x, 2x, 3x; Final 104, 87, 74; off 128 (different moments of the same
+  scene). With the picture split in one frame, the contrast DLSS 5 adds grows with each pass.
+
 ## brutalz-0.5 (2026-12-17)
 - F10: new row **DLSS 5 Mode**, Final or **Pre-SR** (experimental), live (Quick, after DLSS 5 Strength, and the
   Upscaling & FG tab; `neural_rendering_mode` in settings.ini and the launcher's In-game tab). Pre-SR runs DLSS 5

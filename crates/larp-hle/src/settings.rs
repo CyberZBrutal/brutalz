@@ -710,7 +710,8 @@ pub fn env_value(s: &Setting, text: &str) -> Option<f64> {
         Target::NeuralRendering
         | Target::NeuralRenderingScale
         | Target::NeuralRenderingStrength
-        | Target::NeuralRenderingMode => None,
+        | Target::NeuralRenderingMode
+        | Target::NeuralRenderingPasses => None,
         Target::Language => {
             let trimmed = text.trim();
             if trimmed.eq_ignore_ascii_case("auto") || trimmed.eq_ignore_ascii_case("system") {
@@ -858,6 +859,7 @@ fn ours(target: Target, value: Option<f64>) {
         Target::NeuralRenderingScale => larp_gpu::dlss::nr::ask_scale(value),
         Target::NeuralRenderingStrength => larp_gpu::dlss::nr::ask_strength(value),
         Target::NeuralRenderingMode => larp_gpu::dlss::nr::ask_mode(value),
+        Target::NeuralRenderingPasses => larp_gpu::dlss::nr::ask_passes(value),
         Target::Language => {
             const LANG_TAGS: [&str; 10] =
                 ["en", "de", "fr", "pl", "tr", "zh-CN", "zh-TW", "es", "pt-BR", "ru"];
@@ -915,7 +917,8 @@ fn ours_status(target: Target) -> String {
         Target::NeuralRendering
         | Target::NeuralRenderingScale
         | Target::NeuralRenderingStrength
-        | Target::NeuralRenderingMode => {
+        | Target::NeuralRenderingMode
+        | Target::NeuralRenderingPasses => {
             larp_gpu::dlss::nr::status()
         }
         Target::RrScale | Target::RrPreset | Target::VramLimit | Target::TextureBias | Target::Language | Target::FirstPerson | Target::Field { .. } | Target::OutputSize { .. } => String::new(),
@@ -1564,7 +1567,8 @@ unsafe fn get(block: *const u8, target: Target) -> Option<f64> {
             | Target::NeuralRendering
             | Target::NeuralRenderingScale
             | Target::NeuralRenderingStrength
-            | Target::NeuralRenderingMode => None,
+            | Target::NeuralRenderingMode
+            | Target::NeuralRenderingPasses => None,
         }
     }
 }
@@ -1619,7 +1623,8 @@ unsafe fn put(block: *mut u8, target: Target, v: f64) {
             | Target::NeuralRendering
             | Target::NeuralRenderingScale
             | Target::NeuralRenderingStrength
-            | Target::NeuralRenderingMode => {}
+            | Target::NeuralRenderingMode
+            | Target::NeuralRenderingPasses => {}
         }
     }
 }
