@@ -293,6 +293,13 @@ pub(crate) fn game_seeds(
     seeds
 }
 
+/// brutalz: both DLSS 5 models are installed (`bin\dlss5.ps1`, or the Setup tab of launcher.cmd): the signed one
+/// for RTX 50 and the openNR build for RTX 20, 30 and 40. larp.exe checks them again before it loads one.
+pub fn nr_ready(root: &Path) -> bool {
+    ["dlss", "dlss-nr-compat"]
+        .iter()
+        .all(|dir| root.join("bin").join(dir).join("nvngx_dlssnr.dll").is_file())
+}
 pub fn xess_ready(root: &Path) -> bool {
     ["libxess_fg.dll", "libxell.dll"]
         .iter()

@@ -273,7 +273,7 @@ pub const CATALOG: [SettingSpec; SETTING_COUNT] = [
         default: 0,
         blurb: [
             "NVIDIA's neural rendering re-lights each frame after DLSS.",
-            "Needs DLSS and its files (Setup tab). F3 switches it too.",
+            "Needs DLSS and its files (larp-launcher). F3 switches it too.",
         ],
     },
     SettingSpec {

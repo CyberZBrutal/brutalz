@@ -2,6 +2,19 @@
 
 Base: larp-more-better v0.6.3 (`af6892c`, engine `e605cbd`), unchanged apart from what is listed here.
 
+## brutalz-0.7-test2 (2026-12-18, branch shaders-vodka, pre-release)
+- Fixed: **switching DLSS 5 on did nothing** in a new folder (since 0.2, when `larp-launcher.exe` came in).
+  - `larp-launcher.exe` offered "DLSS neural rendering" (`dlss_nr` in options.ini), an option larp-more-better left
+    without a backend: nothing reads it. It is gone. Graphics has a **DLSS 5** row instead, the same switch as F3 and
+    F10 (`neural_rendering` in settings.ini).
+  - The DLSS 5 files are not in the package, and only launcher.cmd could download them. Switching the new row on
+    without them opens `bin\dlss5.ps1`, which asks, downloads the same pinned archive and checks each file by SHA-256
+    (`-Yes`: no questions).
+  - In play, F10 showed DLSS 5 on while nothing ran. Now F10 shows the same message as F3, and the full menu says
+    the files are missing and where to get them.
+  - Missing files no longer switch DLSS 5 off until the game restarts: download them with the game open, then switch
+    DLSS 5 off and on.
+
 ## brutalz-0.7-test1 (2026-12-18, branch shaders-vodka, pre-release)
 - `bin\shader-replace\` is back with 21 shaders from VODKA v0.7.7 (`packaging/shader-replace-vodka/`, with their
   sources), used in place of the translated ones. `shader_replace = auto` loads them; `off` in options.ini goes back.

@@ -1441,7 +1441,7 @@ fn notice_toast(p: &mut Painter, v: &View, lane: ToastLane) {
         (ToastKind::NeuralRendering(code), _, _) => Line::format(format_args!("{}", match code {
             0 => "DLSS 5: OFF",
             1 => "DLSS 5: ON",
-            2 => "DLSS 5 not installed: Launcher > Setup > Download DLSS 5",
+            2 => "DLSS 5 files missing: turn it on in larp-launcher to get them",
             3 => "DLSS 5 unavailable: F10 shows why",
             _ => "DLSS 5 waits for the DLSS upscaler (F10 > Upscaler)",
         })),

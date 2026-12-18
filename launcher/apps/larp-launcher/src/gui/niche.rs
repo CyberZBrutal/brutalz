@@ -24,6 +24,11 @@ pub(super) fn entries(plan: &legacy::Plan) -> Result<Vec<Entry>> {
         if FIELDS.iter().any(|f| f.key == key) || dormant(&key.to_ascii_uppercase(), false) {
             continue;
         }
+        // brutalz: larp-more-better's own DLSS 5 options. Nothing reads them: its larp.exe has no backend for
+        // them, and brutalz's takes `neural_rendering` in settings.ini (the DLSS 5 row on the Graphics page).
+        if key.starts_with("dlss_nr") {
+            continue;
+        }
         let valid = regex::Regex::new(pattern)?;
         let mut values = vec![default.clone()];
         if let Some(body) = pattern
@@ -614,7 +619,10 @@ fn all_plan_choices_pass_preview() -> Result<()> {
     let mut count = 0;
     for (key, [default, pattern]) in &l.plan.options {
         let found = rows.iter().find(|e| &e.key == key);
-        if FIELDS.iter().any(|f| f.key == key) || dormant(&key.to_ascii_uppercase(), false) {
+        if FIELDS.iter().any(|f| f.key == key)
+            || dormant(&key.to_ascii_uppercase(), false)
+            || key.starts_with("dlss_nr")
+        {
             assert!(found.is_none());
             continue;
         }

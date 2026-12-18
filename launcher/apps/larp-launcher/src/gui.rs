@@ -85,6 +85,8 @@ const PIPELINES: usize = MEMORY + 1;
 const HUD: usize = PIPELINES + 1;
 const RR: usize = HUD + 1;
 const XESS: usize = RR + 1;
+/// brutalz: DLSS 5 (`neural_rendering` in settings.ini, what F3 and F10 switch).
+const NR: usize = OVERLAY + 1;
 const RESTORE: u32 = 500;
 const LAST_RESTORE: u32 = RESTORE + 6;
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -225,6 +227,7 @@ const FIELDS: &[Field<'static>] = &[
     ),
     field("XeSS frame generation", "xess_fg", "off|2|3|4", false),
     field("In-game menu style", "overlay_style", "quick|classic", true),
+    field("DLSS 5", "neural_rendering", "off|on", true),
 ];
 fn config(root: &Path, path: &str) -> Result<Map<String>> {
     let p = core::inside(root, Path::new(path))?;
@@ -247,6 +250,8 @@ pub enum Action {
     OpenIni(PathBuf),
     Draft(String),
     DeveloperMode,
+    /// brutalz: DLSS 5 was switched on without its files: download them (`bin\dlss5.ps1`).
+    Dlss5Files(PathBuf),
     Quit,
 }
 #[derive(Clone, Copy, Debug)]
@@ -862,6 +867,14 @@ impl AppState {
         if f.key == "launcher_prewarm_tier" && !self.options.contains_key(f.key) && self.low_ram() {
             return "essential";
         }
+        // Its default is off: one press from there switches it on.
+        if f.key == "neural_rendering" {
+            return if self.settings.get(f.key).is_some_and(|v| v.eq_ignore_ascii_case("on")) {
+                "on"
+            } else {
+                "off"
+            };
+        }
         (if f.game {
             &self.settings
         } else {
@@ -989,7 +1002,7 @@ impl AppState {
                 if !self.advanced || self.search.is_some() {
                     rows.extend(0..7);
                 }
-                rows.push(RR);
+                rows.extend([NR, RR]);
                 if self.advanced || self.search.is_some() {
                     rows.extend([7, XESS]);
                     rows.extend(MFG..RR);
@@ -1419,7 +1432,11 @@ impl AppState {
                         self.custom = Some(String::new());
                         self.focus = id
                     } else {
-                        self.update(f, v)?
+                        self.update(f, v)?;
+                        if f.key == FIELDS[NR].key && self.needs_nr() {
+                            self.flush()?;
+                            return Ok(Action::Dlss5Files(root.join("bin").join("dlss5.ps1")));
+                        }
                     }
                 }
             }

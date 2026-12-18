@@ -17,6 +17,7 @@ const GRAD: [Rgba; 3] = [
     Rgba::hex(0xff75b6),
 ];
 const XESS_NOTICE: &str = "XeSS files are missing. With XeSS enabled, start the game once from launcher.cmd to download them.";
+const NR_NOTICE: &str = "Its files are missing. Switch it off and on to download them (745 MB).";
 const DEV_HINT: &str =
     "Developer Mode is off. Turn it on to let the game pause background shader work.";
 const DEV_BUTTON: &str = "Open Developer Mode";
@@ -83,6 +84,9 @@ impl Field<'_> {
             "low_memory" => MEMORY_AUTO,
             "pipeline_hold" => "Keeps graphics work ready to reuse. Drawn saves memory.",
             "ui_half" => "Half uses less video memory but can make text and menus softer.",
+            "neural_rendering" => {
+                "NVIDIA's neural rendering relights the picture. Needs the DLSS upscaler. F3 in play."
+            }
             "xess_fg" => "XeSS replaces NVIDIA or AMD frame generation. 3× and 4× need Intel Arc.",
             _ => niche::details(self.key).1,
         }
@@ -886,6 +890,10 @@ impl AppState {
     pub(super) fn needs_xess(&self) -> bool {
         !self.xess_ready && !self.value(FIELDS[XESS]).eq_ignore_ascii_case("off")
     }
+    /// DLSS 5 is on and its files are not installed.
+    pub(super) fn needs_nr(&self) -> bool {
+        self.value(FIELDS[NR]) == "on" && !frontier::nr_ready(&self.root)
+    }
     fn fields(&mut self, p: &mut Painter, x: f32, y: f32) {
         let graphics = self.page == Page::Graphics;
         let niche_page = self.page == Page::Niche;
@@ -968,7 +976,7 @@ impl AppState {
             label(p, "No matching settings", left, y + 260., 22., SUB);
         }
         let simple = graphics && !self.advanced && self.search.is_none();
-        let (limit, stride, height) = if simple { (8, 65., 58.) } else { (7, 74., 64.) };
+        let (limit, stride, height) = if simple { (9, 58., 52.) } else { (7, 74., 64.) };
         for (line, &i) in rows.iter().skip(self.offset).take(limit).enumerate() {
             let f = self.row(i);
             let id = ROW + i as u32;
@@ -1114,6 +1122,9 @@ impl AppState {
             let bottom = p.wrap(&blurb, a, y + HELP_Y, 340., ty(16.5), WHITE);
             if f.key == "xess_fg" && self.needs_xess() {
                 p.wrap(XESS_NOTICE, a, bottom + NOTICE_GAP, 340., ty(16.5), PINK);
+            }
+            if f.key == "neural_rendering" && self.needs_nr() {
+                p.wrap(NR_NOTICE, a, bottom + NOTICE_GAP, 340., ty(16.5), PINK);
             }
         } else {
             label(

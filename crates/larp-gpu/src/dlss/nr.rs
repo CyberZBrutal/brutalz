@@ -101,6 +101,8 @@ static ASKED_PASSES: AtomicU32 = AtomicU32::new(1);
 static EPOCH: AtomicU64 = AtomicU64::new(0);
 static NEEDS_CLEANUP: AtomicBool = AtomicBool::new(false);
 static GIVEN_UP: OnceLock<String> = OnceLock::new();
+/// The last switch-on found no DLSS 5 files (brutalz). Not given up: the next switch-on looks again.
+static NO_FILES: AtomicBool = AtomicBool::new(false);
 static ACTIVE_SCALE: AtomicU32 = AtomicU32::new(0);
 static BUSY: AtomicU64 = AtomicU64::new(0);
 static EVALUATED: AtomicU64 = AtomicU64::new(0);
@@ -115,7 +117,9 @@ fn held<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 pub fn ask(on: Option<bool>) {
     if on.unwrap_or(false) {
-        let _ = EPOCH.compare_exchange(0, PENDING, Relaxed, Relaxed);
+        if EPOCH.compare_exchange(0, PENDING, Relaxed, Relaxed).is_ok() {
+            NO_FILES.store(false, Relaxed);
+        }
     } else {
         EPOCH.store(0, Relaxed);
         ACTIVE_SCALE.store(0, Relaxed);
@@ -130,7 +134,7 @@ pub fn asked() -> bool {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Outcome {
     On,
-    /// The runtime files are not there (the launcher's Setup tab downloads them).
+    /// The runtime files are not there (bin\dlss5.ps1 or launcher.cmd's Setup tab downloads them).
     NoFiles,
     /// Given up for another reason (F10's row says which).
     Unavailable,
@@ -139,8 +143,11 @@ pub enum Outcome {
 }
 
 pub fn outcome() -> Option<Outcome> {
-    if let Some(why) = GIVEN_UP.get() {
-        return Some(if why.as_str() == runtime::MISSING { Outcome::NoFiles } else { Outcome::Unavailable });
+    if GIVEN_UP.get().is_some() {
+        return Some(Outcome::Unavailable);
+    }
+    if NO_FILES.load(Relaxed) {
+        return Some(Outcome::NoFiles);
     }
     if !crate::dlss::on() {
         return Some(Outcome::NeedsUpscaler);
@@ -303,6 +310,9 @@ fn feature_creation_error(result: u32) -> String {
     format!("NR {result:#x}. Check driver and DLSS 5 files")
 }
 
+/// F10's row with the files missing: where they come from, in its 74 columns.
+const NO_FILES_STATUS: &str = "Not running: files missing. Turn DLSS 5 on in larp-launcher to get them.";
+
 fn failure_status(why: &str) -> String {
     // One 74-column F10 row. Long driver errors remain in the local log.
     let message = format!("{why}. Restart to retry.");
@@ -321,6 +331,9 @@ pub fn status() -> String {
     }
     if let Some(why) = GIVEN_UP.get() {
         return failure_status(why);
+    }
+    if NO_FILES.load(Relaxed) {
+        return NO_FILES_STATUS.into();
     }
     if !crate::dlss::on() {
         return "Enable DLSS, FSR or XeSS upscaling to use Neural Rendering.".into();
@@ -1155,7 +1168,7 @@ pub(crate) fn present(
     size: [u32; 2],
     format: DXGI_FORMAT,
 ) -> Option<Arc<HostTexture>> {
-    if !asked() || GIVEN_UP.get().is_some() || !crate::dlss::on() {
+    if !asked() || GIVEN_UP.get().is_some() || NO_FILES.load(Relaxed) || !crate::dlss::on() {
         presr::release();
         if epoch() != 0 {
             suspend();
@@ -1172,6 +1185,11 @@ pub(crate) fn present(
     }
     if epoch() == 0 {
         if let Err(reason) = runtime::check(host) {
+            if reason == runtime::MISSING {
+                NO_FILES.store(true, Relaxed);
+                tracing::warn!("DLSS neural rendering: not running: {reason} (looked for again at the next switch-on)");
+                return None;
+            }
             give_up(reason.to_owned());
             return None;
         }

@@ -729,6 +729,20 @@ fn handle(a: &mut AppState, hwnd: HWND, effect: Result<Action>) -> Option<Action
                     "Could not open the settings file"
                 );
             },
+            Action::Dlss5Files(script) => {
+                use std::os::windows::process::CommandExt;
+                const CREATE_NEW_CONSOLE: u32 = 0x10;
+                ensure!(
+                    script.is_file(),
+                    "DLSS 5 files missing: download them in the Setup tab of launcher.cmd"
+                );
+                std::process::Command::new("powershell.exe")
+                    .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
+                    .arg(script)
+                    .creation_flags(CREATE_NEW_CONSOLE)
+                    .spawn()
+                    .context("Could not start the DLSS 5 download")?;
+            }
             Action::DeveloperMode => unsafe {
                 ensure!(
                     ShellExecuteW(

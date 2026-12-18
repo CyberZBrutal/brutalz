@@ -18,12 +18,13 @@ use windows::core::Interface;
 const RUNTIME: &str = "nvngx_dlssnr.dll";
 const SIGNER: &str = "NVIDIA Corporation";
 const INVALID: &str = "Invalid NVIDIA signature on nvngx_dlssnr.dll";
-pub(crate) const MISSING: &str = "No DLSS 5 files. Launcher > Setup > Download DLSS 5";
+/// Not final (brutalz): the files can be put there while the title runs, so the next switch-on looks again.
+pub(crate) const MISSING: &str = "No DLSS 5 files";
 const NO_NGX: &str = "The NVIDIA NGX core is unavailable";
 const NOT_LOCAL: &str = "Use absolute local NGX model folders without redirects";
 const UNVERIFIED: &str = "Cannot verify all local copies of nvngx_dlssnr.dll";
 
-const BAD_HASH: &str = "Bad openNR DLL. Launcher > Setup > Download DLSS 5";
+const BAD_HASH: &str = "Bad openNR DLL. Run bin\\dlss5.ps1 to replace it";
 pub(super) const UPDATE: &str = "Update the NVIDIA driver to 610.88 or newer";
 pub(super) const OUT_OF_DATE: u32 = 0xBAD0_000C;
 const MIN_DRIVER: u32 = 61088;
@@ -508,11 +509,20 @@ fn discover(host: &Host) -> Result<Selection, &'static str> {
 fn selection(host: &Host) -> Result<&'static Selection, &'static str> {
     // Keep the checked paths pinned for delayed loads and subsequent toggles.
     // The direct device session, in contrast, lives only until fence retirement.
-    static CHECK: OnceLock<Result<Selection, &'static str>> = OnceLock::new();
-    CHECK
-        .get_or_init(|| discover(host))
-        .as_ref()
-        .map_err(|e| *e)
+    // Missing files are not kept: they may be downloaded while the title runs.
+    static FOUND: OnceLock<Selection> = OnceLock::new();
+    static REFUSED: OnceLock<&'static str> = OnceLock::new();
+    if let Some(found) = FOUND.get() {
+        return Ok(found);
+    }
+    if let Some(why) = REFUSED.get() {
+        return Err(why);
+    }
+    match discover(host) {
+        Ok(found) => Ok(FOUND.get_or_init(|| found)),
+        Err(why) if why == MISSING => Err(why),
+        Err(why) => Err(REFUSED.get_or_init(|| why)),
+    }
 }
 
 pub(super) fn check(host: &Host) -> Result<(), &'static str> {
@@ -1008,10 +1018,11 @@ mod tests {
         assert!(matches!(compatibility(&program), Err(MISSING)));
         std::fs::remove_dir(program).unwrap();
         assert!(matches!(compatibility(&root), Err(BAD_HASH)));
-        for why in [MISSING, BAD_HASH] {
-            let status = super::super::failure_status(why);
-            assert!(status.contains("Download DLSS 5") && status.chars().count() <= 74, "{status}");
-        }
+        // brutalz: each says where the files come from, in F10's one row.
+        let missing = super::super::NO_FILES_STATUS;
+        assert!(missing.contains("larp-launcher") && missing.chars().count() <= 74, "{missing}");
+        let bad = super::super::failure_status(BAD_HASH);
+        assert!(bad.contains("dlss5.ps1") && bad.chars().count() <= 74, "{bad}");
         std::fs::remove_file(dll).unwrap();
         std::fs::remove_dir(compat).unwrap();
         std::fs::remove_dir(root).unwrap();

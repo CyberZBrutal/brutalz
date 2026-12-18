@@ -731,7 +731,7 @@ fn v06_advanced_row_visibility_and_editing() -> Result<()> {
     assert_eq!(
         app.rows(),
         vec![
-            RR, 7, XESS, MFG, PREWARM, HEATWAVE, MEMORY, PIPELINES, HUD, 8, 9, 10, 11, 12, 13
+            NR, RR, 7, XESS, MFG, PREWARM, HEATWAVE, MEMORY, PIPELINES, HUD, 8, 9, 10, 11, 12, 13
         ]
     );
     for (i, value) in [(MEMORY, "on"), (PIPELINES, "drawn"), (HUD, "on")] {
@@ -869,6 +869,48 @@ fn rr_quality_visible_and_one_undo_restores_both_settings() -> Result<()> {
         a.flush()?;
         assert!(!config(root, "options.ini")?.contains_key("rr_mode"));
     }
+    Ok(())
+}
+
+/// brutalz: the DLSS 5 row switches `neural_rendering` in settings.ini (what larp.exe reads) and asks for its files
+/// when they are missing; larp-more-better's own `dlss_nr` options, which nothing reads, are not offered.
+#[test]
+fn dlss5_row_switches_neural_rendering_and_asks_for_its_files() -> Result<()> {
+    let d = tempfile::tempdir()?;
+    let root = d.path();
+    let mut a = modern(root)?;
+    a.goto(Page::Graphics);
+    assert!(a.rows().contains(&NR));
+    let saved = |a: &AppState| -> Result<String> {
+        Ok(config(root, &a.settings_path)?["neural_rendering"].clone())
+    };
+    let id = ROW + NR as u32;
+    for start in [None, Some("default")] {
+        if let Some(v) = start {
+            a.settings.insert("neural_rendering".into(), v.into());
+        } else {
+            a.settings.remove("neural_rendering");
+        }
+        assert_eq!(a.value(FIELDS[NR]), "off");
+    }
+    a.reload()?;
+    let script = a.root.join("bin").join("dlss5.ps1");
+    assert_eq!(a.activate(id, 1, None)?, Action::Dlss5Files(script));
+    assert_eq!(saved(&a)?, "on");
+    assert!(a.needs_nr());
+    assert_eq!(a.activate(id, 1, None)?, Action::None);
+    a.flush()?;
+    assert_eq!(saved(&a)?, "off");
+    assert!(!a.needs_nr());
+    for dir in ["bin/dlss", "bin/dlss-nr-compat"] {
+        fs::create_dir_all(root.join(dir))?;
+        fs::write(root.join(dir).join("nvngx_dlssnr.dll"), [])?;
+    }
+    assert_eq!(a.activate(id, 1, None)?, Action::None);
+    a.flush()?;
+    assert_eq!(saved(&a)?, "on");
+    assert!(!a.needs_nr());
+    assert!(!niche::entries(&a.legacy.plan)?.iter().any(|e| e.field().key.starts_with("dlss_nr")));
     Ok(())
 }
 
