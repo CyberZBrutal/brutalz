@@ -36,7 +36,7 @@ fn link(id: SettingId) -> Link {
         }
         SettingId::Dlss5 => Link::Opt { key: "neural_rendering", picks: &["off", "on"] },
         SettingId::Dlss5Scale => Link::Opt { key: "neural_rendering_scale", picks: &["25%", "50%", "75%", "100%"] },
-        SettingId::Dlss5Mode => Link::Opt { key: "neural_rendering_mode", picks: &["final", "pre-sr"] },
+        SettingId::Dlss5Mode => Link::Opt { key: "neural_rendering_mode", picks: &["final", "pre-sr", "pre-post-hybrid"] },
         SettingId::Dlss5Passes => Link::Opt { key: "neural_rendering_passes", picks: &["1x", "2x", "3x"] },
         SettingId::Dlss5Strength => Link::Opt {
             key: "neural_rendering_strength",

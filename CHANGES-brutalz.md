@@ -9,6 +9,14 @@ Base: larp-more-better v0.6.3 (`af6892c`, engine `e605cbd`), unchanged apart fro
   Super Resolution then upscales the result; with Final they run on the finished picture. A pass NGX refuses leaves
   the picture as the passes before it gave it.
 - Pre-SR is no longer called experimental.
+- DLSS 5 Mode has a third choice, **Pre Post NR Hybrid** (experimental; `pre-post-hybrid` in settings.ini): DLSS 5
+  runs before the upscaler (as many passes as DLSS 5 Passes asks) and then once more on the upscaled picture. The
+  first stage changes light, shade and skin at the render size; the second adds fine detail only the upscaled
+  picture has (droplets, wall texture, writing). Needs DLSS without Ray Reconstruction.
+- Checked the same way, switching Pre-SR, Hybrid and Final in one place three times (1 pass each, render 2224x1248):
+  about 131 fps Pre-SR, 102 Hybrid, 109 Final, 139 off. Split in one frame (Pre-SR against Pre-SR plus the pass on
+  the upscaled picture), the second pass sharpens droplets, wall texture and writing and brightens around lamps,
+  with no fringes at the seam.
 - The Quick tab now has 15 rows.
 - Checked on an RTX 4090 at 4K (render 2224x1248, FG 3x, DLSS 5 at 100%, strength 1.0), each switch in F10 while
   playing: Pre-SR 134, 112, 99 fps at 1x, 2x, 3x; Final 104, 87, 74; off 128 (different moments of the same

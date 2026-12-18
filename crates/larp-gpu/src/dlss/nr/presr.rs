@@ -37,18 +37,32 @@ const VIEWS_PER_FRAME: u32 = VIEWS_PER_DISPATCH * (1 + 2 * MAX_PASSES);
 /// the title ever has in flight.
 const VIEW_RING: u32 = 64;
 
-static PRE_SR: AtomicBool = AtomicBool::new(false);
+/// `neural_rendering_mode`: 0 final, 1 pre-sr, 2 pre-post hybrid.
+static MODE: AtomicU32 = AtomicU32::new(0);
 static PRE_GIVEN_UP: OnceLock<String> = OnceLock::new();
 static PRE_EVALUATED: AtomicU64 = AtomicU64::new(0);
 
-/// `neural_rendering_mode`: 0 on the finished picture, 1 before the upscaler.
+/// `neural_rendering_mode`: 0 on the finished picture, 1 before the
+/// upscaler, 2 both (Pre Post NR Hybrid: the passes before the upscaler,
+/// then one more on the finished picture).
 pub fn ask_mode(mode: Option<f64>) {
-    PRE_SR.store(mode.is_some_and(|v| v >= 0.5), Relaxed);
+    let mode = mode.filter(|v| v.is_finite()).map_or(0, |v| v.round().clamp(0.0, 2.0) as u32);
+    MODE.store(mode, Relaxed);
 }
 
-/// DLSS 5 is asked to run before the upscaler.
+/// DLSS 5 is asked to run before the upscaler (Pre-SR or the hybrid).
 pub fn pre_sr_asked() -> bool {
-    PRE_SR.load(Relaxed)
+    MODE.load(Relaxed) >= 1
+}
+
+/// DLSS 5 is asked to run on the finished picture (Final or the hybrid).
+pub fn final_asked() -> bool {
+    MODE.load(Relaxed) != 1
+}
+
+/// Both: the Pre Post NR Hybrid.
+pub fn hybrid_asked() -> bool {
+    MODE.load(Relaxed) == 2
 }
 
 /// For F10, while Pre-SR is asked.
@@ -59,7 +73,8 @@ pub(super) fn status(applied: f32) -> String {
     if applied == 0.0 {
         return "Pre-SR: waiting for DLSS Super Resolution (not with Ray Reconstruction, FSR or XeSS).".into();
     }
-    format!("Pre-SR active at {} of the render size{}.", scale_name(applied), passes_name(passes()))
+    let after = if hybrid_asked() { ", then one pass at the output size" } else { "" };
+    format!("Pre-SR active at {} of the render size{}{after}.", scale_name(applied), passes_name(passes()))
 }
 
 /// What the upscaler's dispatch hands Pre-SR: the title's resources, as
@@ -596,7 +611,10 @@ mod tests {
         assert!(!pre_sr_asked());
         ask_mode(Some(1.0));
         assert!(pre_sr_asked());
+        assert!(!final_asked() && !hybrid_asked());
+        ask_mode(Some(2.0));
+        assert!(pre_sr_asked() && final_asked() && hybrid_asked());
         ask_mode(Some(0.0));
-        assert!(!pre_sr_asked());
+        assert!(!pre_sr_asked() && final_asked());
     }
 }

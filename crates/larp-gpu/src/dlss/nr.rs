@@ -52,7 +52,7 @@ mod presr;
 mod runtime;
 mod timing;
 
-pub use presr::{ask_mode, pre_sr_asked};
+pub use presr::{ask_mode, final_asked, hybrid_asked, pre_sr_asked};
 pub(crate) use presr::{PreSrInputs, record as pre_sr};
 
 use crate::resource::HostTexture;
@@ -153,7 +153,7 @@ pub fn outcome() -> Option<Outcome> {
 /// [`epoch`] for the guides a present takes: none while DLSS 5 runs before
 /// the upscaler (brutalz's Pre-SR), which reads the upscaler's own inputs.
 pub(crate) fn present_epoch() -> u64 {
-    if pre_sr_asked() { 0 } else { epoch() }
+    if final_asked() { epoch() } else { 0 }
 }
 
 pub(crate) fn epoch() -> u64 {
@@ -1179,7 +1179,7 @@ pub(crate) fn present(
             .compare_exchange(PENDING, NEXT.fetch_add(1, Relaxed), Relaxed, Relaxed)
             .ok()?;
     }
-    if pre_sr_asked() {
+    if !final_asked() {
         // brutalz: DLSS 5 runs at the upscaler instead (`presr`); the
         // present's own feature and textures go.
         if NEEDS_CLEANUP.load(Relaxed) {
@@ -1191,7 +1191,9 @@ pub(crate) fn present(
         }
         return None;
     }
-    presr::release();
+    if !pre_sr_asked() {
+        presr::release();
+    }
     let _zone = larp_tracy::zone!("neural rendering: present");
     let mut guard = held(&STATE);
     let mut enhanced = None;
@@ -1295,7 +1297,8 @@ fn evaluate(
     }
     let tuning = Tuning::DEFAULT;
     let work = work_size(size, applied);
-    let passes = passes() as usize;
+    // brutalz: the hybrid's passes run before the upscaler; one more here.
+    let passes = if hybrid_asked() { 1 } else { passes() as usize };
     let made = Made {
         size,
         work,

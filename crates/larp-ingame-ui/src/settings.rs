@@ -314,11 +314,11 @@ pub const CATALOG: [SettingSpec; SETTING_COUNT] = [
         advanced: false,
         when: When::Now,
         control: Control::Choice,
-        options: &["Final", "Pre-SR"],
+        options: &["Final", "Pre-SR", "Pre Post NR Hybrid"],
         default: 0,
         blurb: [
-            "Final: on the finished picture. Pre-SR: before DLSS",
-            "upscales it, at the render size. Not with RR.",
+            "Final: after DLSS upscales. Pre-SR: before, at render size.",
+            "Hybrid (experimental): Pre-SR's passes, then one after.",
         ],
     },
     SettingSpec {
