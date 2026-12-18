@@ -7,3 +7,6 @@ crates/larp-gpu/src/shader_cache.rs text eol=lf
 # keep them byte for byte as committed (LF) on every checkout, or larp-launcher.exe
 # reports "signature error" and stays read only.
 launcher/compat/** -text
+
+# Shaders taken from VODKA: binaries and their sources, byte for byte.
+packaging/shader-replace-vodka/** -text

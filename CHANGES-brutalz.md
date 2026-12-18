@@ -2,6 +2,17 @@
 
 Base: larp-more-better v0.6.3 (`af6892c`, engine `e605cbd`), unchanged apart from what is listed here.
 
+## brutalz-0.7-test1 (2026-12-18, branch shaders-vodka, pre-release)
+- `bin\shader-replace\` is back with 21 shaders from VODKA v0.7.7 (`packaging/shader-replace-vodka/`, with their
+  sources), used in place of the translated ones. `shader_replace = auto` loads them; `off` in options.ini goes back.
+- Measured on an RTX 4090 at 4K (DLSS Balanced, FG 3x, DLSS 5 off, motel at night, camera turning; two runs each),
+  base fps / 1% low: brutalz-0.6 40.7 / 36.1, with the 21 shaders 42.4 / 37.7. No difference seen in the picture.
+- Not checked yet: daytime, sea, under water, driving, other cards.
+- Left out: 52 VODKA shaders whose inputs are laid out differently here, 12 ray tracing ones (no gain), and the two
+  ray-tile sorts larp-more-better v0.6.3 fixed natively for black sky bars on RTX 20, 30 and 40.
+- Package: brutalz-0.6's, same `bin\larp.exe` and `larp-launcher.exe`, plus the 21 files and `bin\version.json` =
+  `v0.6.3-brutalz-0.7-test1`.
+
 ## brutalz-0.6 (2026-12-18)
 - F10: new row **DLSS 5 Passes**, 1x, 2x or 3x, live (Quick, after DLSS 5 Mode, and the Upscaling & FG tab;
   `neural_rendering_passes` in settings.ini and the launcher's In-game tab). Each pass is a DLSS 5 model of its own,

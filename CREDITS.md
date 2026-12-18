@@ -50,6 +50,10 @@ cargo test --locked --release
 cargo build --locked --release --target x86_64-pc-windows-msvc -p larp-launcher
 ```
 
+## From VODKA
+
+[VODKA](https://github.com/skuza-oss/vodka) by skuza and contributors (GPL-3.0, also a fork of `larp`): the base of brutalz's DLSS 5 Neural Rendering, and the 21 replacement shaders of v0.7.7 in `packaging/shader-replace-vodka/`, shipped unchanged in `bin\shader-replace\`.
+
 ## Third-party notices
 
 See [`LICENSE`](LICENSE) for the `GPL-3.0-or-later` license text and [`packaging/frontier-launcher/THIRD-PARTY.txt`](packaging/frontier-launcher/THIRD-PARTY.txt) for unmodified redistributable runtime libraries, statically linked open-source libraries (`libdeflate` 1.27 under `MIT`, `libopus` 1.5.2 under `BSD-3-Clause`) and `RenoDX` (`MIT`, Carlos Lopez / `clshortfuse` and contributors).
