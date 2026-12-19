@@ -389,6 +389,13 @@ pub fn sink_lca() -> bool {
     })
 }
 
+/// Whether a stage's inputs are read where they are first needed (`Module::sink_stage_inputs`;
+/// `LARP_SHADER_SINK_INPUTS=1`).
+pub(crate) fn sink_inputs() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("LARP_SHADER_SINK_INPUTS").is_ok_and(|v| v.trim() == "1"))
+}
+
 /// Whether exact D2 DXIL lifting passes (`BARRIER`, `LDSRANGE`, `WAVESPLIT`,
 /// `DESCHOIST`, `MEMFENCE` in `bitcode::d2`) run (`LARP_SHADER_D2`, default ON;
 /// `0` disables).

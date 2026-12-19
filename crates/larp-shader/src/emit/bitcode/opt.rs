@@ -834,6 +834,10 @@ impl Module {
         if passes & DEAD != 0 && cfg.cbv_remat && !cliff {
             p.run(self, "pass_w32_cbv_remat", Self::pass_w32_cbv_remat);
         }
+        // Last of those that move code: none after it merges what it left in a branch.
+        if passes & DEAD != 0 && cfg.sink_inputs {
+            p.run(self, "sink_stage_inputs", Self::sink_stage_inputs);
+        }
         self.cliff_cap = None;
         self.allow_byte_loop = false;
         p.finish();
@@ -8396,6 +8400,136 @@ impl Module {
         changed
     }
 
+    /// Whether what `op` makes for a lane depends on that lane's operands alone: no sample, quad
+    /// or wave operation, which read their neighbours' too.
+    fn is_lane_local(&self, op: &Op) -> bool {
+        match op {
+            Op::Bin(..) | Op::Cast(..) | Op::Cmp(..) | Op::Select(..) | Op::Extract(..) => true,
+            Op::Call(f, args) => {
+                let name = self.funcs[*f as usize].name.as_str();
+                let Some(short) = name.strip_prefix("dx.op.") else { return false };
+                if short.starts_with("unary.") {
+                    // (83..=86: the derivatives)
+                    return args.first().and_then(|&a| self.int_k(a)).is_some_and(|(_, op)| !matches!(op, 83..=86));
+                }
+                ["binary.", "tertiary.", "unaryBits.", "isSpecialFloat.", "dot2.", "dot3.", "dot4.", "storeOutput."]
+                    .iter()
+                    .any(|p| short.starts_with(p))
+                    || matches!(short, "legacyF16ToF32" | "legacyF32ToF16")
+            }
+            _ => false,
+        }
+    }
+
+    /// Moves the stage's inputs (`loadInput`), and the casts of them, down to the block where all
+    /// their uses meet, never into a loop: an input the program needs only past its early discard
+    /// is not interpolated for the pixels that end there, nor held in a register across what comes
+    /// before. An input read by an operation that takes other lanes' values (a sample's
+    /// coordinates, a quad read) stays where it is. VODKA's pass of the name (`LARP_GFX_REG_OPT`).
+    fn sink_stage_inputs(&mut self) -> bool {
+        if self.blocks.len() < 2 {
+            return false;
+        }
+        let is_input: Vec<bool> = self.funcs.iter().map(|f| f.name.starts_with("dx.op.loadInput.")).collect();
+        if !is_input.contains(&true) {
+            return false;
+        }
+        let tree = self.dominator_tree();
+        let n_blocks = self.blocks.len();
+        let mut depth = vec![0u32; n_blocks];
+        for &b in &tree.order {
+            if b != 0 {
+                depth[b] = depth[tree.idom[b]] + 1;
+            }
+        }
+        let common = |mut a: usize, mut b: usize| {
+            while a != b {
+                if depth[a] >= depth[b] {
+                    a = tree.idom[a];
+                } else {
+                    b = tree.idom[b];
+                }
+            }
+            a
+        };
+        // How many loops each block is in (a back edge's header dominates its source).
+        let mut loops = vec![0u32; n_blocks];
+        for l in self.natural_loops(&tree) {
+            for (count, inside) in loops.iter_mut().zip(l.in_loop) {
+                *count += u32::from(inside);
+            }
+        }
+        let reached = |b: usize| b == 0 || tree.idom[b] != usize::MAX;
+        let mut changed = false;
+        // The casts first, then the inputs they read.
+        for inputs in [false, true] {
+            let n = self.insts.len();
+            let movable = |m: &Self, id: u32| match &m.insts[id as usize].op {
+                Op::Call(f, _) => inputs && is_input[*f as usize],
+                &Op::Cast(_, V::Inst(src)) => {
+                    !inputs && matches!(&m.insts[src as usize].op, Op::Call(f, _) if is_input[*f as usize])
+                }
+                _ => false,
+            };
+            let mut meet = vec![usize::MAX; n];
+            let mut pinned = vec![false; n];
+            let mut used = |v: V, at: usize, pin: bool| {
+                if let V::Inst(u) = v {
+                    let u = u as usize;
+                    pinned[u] |= pin || !reached(at);
+                    if reached(at) {
+                        meet[u] = if meet[u] == usize::MAX { at } else { common(meet[u], at) };
+                    }
+                }
+            };
+            for (b, block) in self.blocks.iter().enumerate() {
+                for &id in &block.phis {
+                    if let Op::Phi(incoming) = &self.insts[id as usize].op {
+                        for &(v, from) in incoming {
+                            used(v, from, !reached(b));
+                        }
+                    }
+                }
+                for &id in &block.body {
+                    let op = &self.insts[id as usize].op;
+                    let local = self.is_lane_local(op);
+                    for_each_operand(op, |v| used(v, b, !local));
+                }
+                if let Some(Term::CondBr(v, _, _)) = block.term {
+                    used(v, b, false);
+                }
+            }
+            let mut moved = vec![false; n];
+            let mut front: Vec<Vec<u32>> = vec![Vec::new(); n_blocks];
+            for &b in &tree.order {
+                for &id in &self.blocks[b].body {
+                    let i = id as usize;
+                    if pinned[i] || meet[i] == usize::MAX || !movable(self, id) {
+                        continue;
+                    }
+                    let mut to = meet[i];
+                    while to != b && loops[to] > loops[b] {
+                        to = tree.idom[to];
+                    }
+                    if to != b && Self::dominates(&tree.idom, b, to) {
+                        moved[i] = true;
+                        front[to].push(id);
+                    }
+                }
+            }
+            if !moved.contains(&true) {
+                continue;
+            }
+            changed = true;
+            for (block, front) in self.blocks.iter_mut().zip(front) {
+                let mut body = front;
+                body.extend(block.body.iter().copied().filter(|&id| !moved[id as usize]));
+                block.body = body;
+            }
+        }
+        changed
+    }
+
     fn is_lca_sinkable_op(&self, id: u32) -> bool {
         let inst = &self.insts[id as usize];
         if matches!(self.types[inst.ty.0 as usize], TypeDef::Void) || self.is_handle_call_inst(id) {
@@ -13378,6 +13512,55 @@ mod tests {
             .filter(|&&id| matches!(&s.m.insts[id as usize].op, Op::Call(f, _) if s.m.funcs[*f as usize].name == "dx.op.rawBufferLoad.f32"))
             .count();
         assert_eq!(loads, 2);
+    }
+
+    /// entry -> (work | end), work -> loop <-> loop, loop -> end. An input read in `work` alone moves
+    /// there with its cast, one read in the loop stops before it, and one read on both paths, or by
+    /// a quad operation, stays.
+    #[test]
+    fn stage_inputs_sink_to_where_they_are_read() {
+        use crate::emit::shader::Shader;
+        let mut s = Shader::new(true);
+        let (b0, work, body, end) = (s.entry, s.m.new_block(), s.m.new_block(), s.m.new_block());
+        let (f32t, i32t, void) = (s.t.f32, s.t.i32, s.t.void);
+        let (zero, channel, undef) = (s.m.i32(0), s.m.i8(0), s.m.undef(i32t));
+        let place = s.m.global("cond", i32t, 3);
+        let flag = s.m.load(b0, place);
+        let cond = s.m.cmp(b0, pred::NE, flag, zero);
+        let input = |s: &mut Shader, row: u32| {
+            let row = s.m.i32(row);
+            s.op(b0, "loadInput.f32", Attr::ReadNone, f32t, 4, &[zero, row, channel, undef])
+        };
+        let inputs = [0, 1, 2, 3].map(|row| input(&mut s, row));
+        let [in_work, in_loop, on_both, quad] = inputs;
+        let bits = s.m.cast(b0, Cast::Bitcast, in_work, i32t);
+        s.m.terminate(b0, Term::CondBr(cond, work, end));
+        let back = s.m.cast(work, Cast::Bitcast, bits, f32t);
+        let out = |s: &mut Shader, b: usize, v: V| {
+            s.op(b, "storeOutput.f32", Attr::NoUnwind, void, 5, &[zero, zero, channel, v]);
+        };
+        out(&mut s, work, back);
+        out(&mut s, work, on_both);
+        let across = s.op(work, "quadOp.f32", Attr::NoUnwind, f32t, 123, &[quad, channel]);
+        out(&mut s, work, across);
+        s.m.terminate(work, Term::Br(body));
+        out(&mut s, body, in_loop);
+        let again = s.m.load(body, place);
+        let more = s.m.cmp(body, pred::NE, again, zero);
+        s.m.terminate(body, Term::CondBr(more, body, end));
+        out(&mut s, end, on_both);
+        s.m.terminate(end, Term::Ret);
+
+        assert!(s.m.sink_stage_inputs());
+        let at = |v: V| {
+            let V::Inst(id) = v else { unreachable!() };
+            s.m.blocks.iter().position(|b| b.body.contains(&id)).unwrap()
+        };
+        assert_eq!([in_work, bits, in_loop, on_both, quad].map(at), [work, work, work, b0, b0]);
+        let body = &s.m.blocks[work].body;
+        let order = |v: V| body.iter().position(|&id| V::Inst(id) == v).unwrap();
+        assert!(order(in_work) < order(bits) && order(bits) < order(back));
+        assert!(!s.m.sink_stage_inputs(), "nothing is left to move");
     }
 
     #[test]
