@@ -1360,7 +1360,7 @@ fn feed_translator_toggles(c: &Container, p: &crate::NativeProgram, f: &mut Feed
     }
     if p.stage == crate::HwStage::Ps && promo_active && super::gfx_uldc_ps_s2_screen() {
         f.u64(8);
-        f.u64(42);
+        f.u64(42 + u64::from(super::gfx_uldc_ps_s2_long()) * 1000);
         any = true;
     }
     if promo_active && super::promo_window_enabled() {

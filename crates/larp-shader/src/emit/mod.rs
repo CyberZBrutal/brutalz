@@ -2385,9 +2385,25 @@ pub fn e3_gfx_uldc_ps_s2_cap() -> u8 {
 /// `LARP_GFX_ULDC_PS_S2_SCREEN=1`: of the pixel shaders, only screen passes take promoted
 /// constants (`LARP_GFX_ULDC_PS_S2_CAP`). Each slot is a root argument set per draw, which the
 /// scene's thousands of draws pay on the processor and a pass drawn once does not.
+/// `=2`: and the scene's longest programs ([`gfx_uldc_ps_s2_long`]).
 pub fn gfx_uldc_ps_s2_screen() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("LARP_GFX_ULDC_PS_S2_SCREEN").is_ok_and(|v| v.trim() == "1"))
+    ps_s2_screen() != 0
+}
+
+/// Whether the longest programs of the scene's surfaces take promoted constants as well as the
+/// screen passes: the layered materials, which read them hundreds of times a pixel and took a
+/// tenth to a sixth less time, where the short ones took as long as before or longer.
+pub fn gfx_uldc_ps_s2_long() -> bool {
+    ps_s2_screen() == 2
+}
+
+fn ps_s2_screen() -> u8 {
+    static MODE: std::sync::OnceLock<u8> = std::sync::OnceLock::new();
+    *MODE.get_or_init(|| match std::env::var("LARP_GFX_ULDC_PS_S2_SCREEN").as_deref().map(str::trim) {
+        Ok("1") => 1,
+        Ok("2") => 2,
+        _ => 0,
+    })
 }
 
 pub fn with_e3_gfx_uldc_ps_s2_cap<R>(cap: u8, f: impl FnOnce() -> R) -> R {

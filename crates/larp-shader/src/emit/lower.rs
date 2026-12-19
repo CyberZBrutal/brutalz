@@ -4420,6 +4420,12 @@ fn screen_pass(x: &Parts<'_>) -> bool {
     x.inputs.iter().all(|e| e.kind == 3)
 }
 
+/// Whether the program is one of the scene's longest (`LARP_GFX_ULDC_PS_S2_SCREEN=2`).
+fn long_program(x: &Parts<'_>) -> bool {
+    const LONG: usize = 2_400;
+    x.p.blocks.iter().map(|b| b.insts.len()).sum::<usize>() >= LONG
+}
+
 /// The registers of the views a compute or pixel shader reads directly (`LARP_DIRECT_SRVS`), by table
 /// and entry: the textures and read-only buffers at fixed places of its tables, the most used
 /// first, as many as its root signature has room for. A place that is also written, or read as
@@ -4495,7 +4501,11 @@ fn select_promo_cbvs(
     if !uldc_promo_for(x.native.stage) {
         return out;
     }
-    if x.native.stage == HwStage::Ps && super::gfx_uldc_ps_s2_screen() && !screen_pass(x) {
+    if x.native.stage == HwStage::Ps
+        && super::gfx_uldc_ps_s2_screen()
+        && !screen_pass(x)
+        && !(super::gfx_uldc_ps_s2_long() && long_program(x))
+    {
         return out;
     }
     let tune_cap = super::by_hash::tune_table::current_tune().and_then(|tv| tv.promo_cap);
