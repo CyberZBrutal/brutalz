@@ -4410,9 +4410,14 @@ pub(super) fn direct_views_for(stage: HwStage) -> bool {
 /// of their own each, took up to an eighth longer (RTX 4090, 4K).
 fn direct_views_pay(x: &Parts<'_>) -> bool {
     match x.native.stage {
-        HwStage::Ps => x.inputs.iter().all(|e| e.kind == 3),
+        HwStage::Ps => screen_pass(x),
         _ => !super::by_hash::views_stay_in_heap(super::by_hash::current_hash()),
     }
+}
+
+/// Whether a pixel shader is given nothing but its position.
+fn screen_pass(x: &Parts<'_>) -> bool {
+    x.inputs.iter().all(|e| e.kind == 3)
 }
 
 /// The registers of the views a compute or pixel shader reads directly (`LARP_DIRECT_SRVS`), by table
@@ -4488,6 +4493,9 @@ fn select_promo_cbvs(
 ) -> BTreeMap<(u8, u16), super::PromoCbv> {
     let mut out = BTreeMap::new();
     if !uldc_promo_for(x.native.stage) {
+        return out;
+    }
+    if x.native.stage == HwStage::Ps && super::gfx_uldc_ps_s2_screen() && !screen_pass(x) {
         return out;
     }
     let tune_cap = super::by_hash::tune_table::current_tune().and_then(|tv| tv.promo_cap);

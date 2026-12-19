@@ -2382,6 +2382,14 @@ pub fn e3_gfx_uldc_ps_s2_cap() -> u8 {
     })
 }
 
+/// `LARP_GFX_ULDC_PS_S2_SCREEN=1`: of the pixel shaders, only screen passes take promoted
+/// constants (`LARP_GFX_ULDC_PS_S2_CAP`). Each slot is a root argument set per draw, which the
+/// scene's thousands of draws pay on the processor and a pass drawn once does not.
+pub fn gfx_uldc_ps_s2_screen() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("LARP_GFX_ULDC_PS_S2_SCREEN").is_ok_and(|v| v.trim() == "1"))
+}
+
 pub fn with_e3_gfx_uldc_ps_s2_cap<R>(cap: u8, f: impl FnOnce() -> R) -> R {
     let prev = E3_GFX_ULDC_PS_S2_CAP_OVR.with(|o| o.replace(Some(cap.min(4))));
     struct Reset(Option<u8>);
