@@ -52,7 +52,7 @@ cargo build --locked --release --target x86_64-pc-windows-msvc -p larp-launcher
 
 ## From VODKA
 
-[VODKA](https://github.com/skuza-oss/vodka) by skuza and contributors (GPL-3.0, also a fork of `larp`): the base of brutalz's DLSS 5 Neural Rendering, and the 21 replacement shaders of v0.7.7 in `packaging/shader-replace-vodka/`, shipped unchanged in `bin\shader-replace\`.
+[VODKA](https://github.com/skuza-oss/vodka) by skuza and contributors (GPL-3.0, also a fork of `larp`): the base of brutalz's DLSS 5 Neural Rendering, and the 25 replacement shaders of v0.7.7 in `packaging/shader-replace-vodka/`, shipped (21 unchanged, 4 with their inputs rebound) in `bin\shader-replace\`.
 
 ## Third-party notices
 

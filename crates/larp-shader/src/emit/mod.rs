@@ -390,10 +390,15 @@ pub fn sink_lca() -> bool {
 }
 
 /// Whether a stage's inputs are read where they are first needed (`Module::sink_stage_inputs`;
-/// `LARP_SHADER_SINK_INPUTS=1`).
+/// `LARP_SHADER_SINK_INPUTS`, default ON; `0` disables).
 pub(crate) fn sink_inputs() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("LARP_SHADER_SINK_INPUTS").is_ok_and(|v| v.trim() == "1"))
+    *ON.get_or_init(|| {
+        !matches!(
+            std::env::var("LARP_SHADER_SINK_INPUTS").ok().as_deref().map(str::trim),
+            Some("0" | "false" | "off" | "no")
+        )
+    })
 }
 
 /// Whether exact D2 DXIL lifting passes (`BARRIER`, `LDSRANGE`, `WAVESPLIT`,
@@ -2374,7 +2379,7 @@ pub fn with_e3_gfx_uldc_s3<R>(on: bool, f: impl FnOnce() -> R) -> R {
     with_opt_override(&E3_GFX_ULDC_S3_OVR, on, f)
 }
 
-/// Epoch-3 Lever #3: Graphics `PS` `space2` promo-CBV cap (`0..=4`; default `0` unless set).
+/// Epoch-3 Lever #3: Graphics `PS` `space2` promo-CBV cap (`0..=4`; default `4`).
 pub fn e3_gfx_uldc_ps_s2_cap() -> u8 {
     if let Some(v) = E3_GFX_ULDC_PS_S2_CAP_OVR.with(|o| o.get()) {
         return v;
@@ -2384,7 +2389,7 @@ pub fn e3_gfx_uldc_ps_s2_cap() -> u8 {
         std::env::var("LARP_GFX_ULDC_PS_S2_CAP")
             .ok()
             .and_then(|v| v.trim().parse::<u8>().ok())
-            .unwrap_or(0)
+            .unwrap_or(4)
             .min(4)
     })
 }
@@ -2392,7 +2397,7 @@ pub fn e3_gfx_uldc_ps_s2_cap() -> u8 {
 /// `LARP_GFX_ULDC_PS_S2_SCREEN=1`: of the pixel shaders, only screen passes take promoted
 /// constants (`LARP_GFX_ULDC_PS_S2_CAP`). Each slot is a root argument set per draw, which the
 /// scene's thousands of draws pay on the processor and a pass drawn once does not.
-/// `=2`: and the scene's longest programs ([`gfx_uldc_ps_s2_long`]).
+/// `=2`, the default: and the scene's longest programs ([`gfx_uldc_ps_s2_long`]). `=0`: all.
 pub fn gfx_uldc_ps_s2_screen() -> bool {
     ps_s2_screen() != 0
 }
@@ -2407,9 +2412,9 @@ pub fn gfx_uldc_ps_s2_long() -> bool {
 fn ps_s2_screen() -> u8 {
     static MODE: std::sync::OnceLock<u8> = std::sync::OnceLock::new();
     *MODE.get_or_init(|| match std::env::var("LARP_GFX_ULDC_PS_S2_SCREEN").as_deref().map(str::trim) {
+        Ok("0") => 0,
         Ok("1") => 1,
-        Ok("2") => 2,
-        _ => 0,
+        _ => 2,
     })
 }
 
@@ -2922,13 +2927,17 @@ std::thread_local! {
     static DIRECT_SRVS_PS_OVERRIDE: std::cell::Cell<Option<DirectSrvs>> = const { std::cell::Cell::new(None) };
 }
 
-/// The same for pixel shaders (`LARP_DIRECT_SRVS_PS`), a switch of its own: their views are
-/// set per draw, so what it costs the CPU is another matter than for dispatches.
+/// The same for pixel shaders (`LARP_DIRECT_SRVS_PS`, both by default), a switch of its own: their
+/// views are set per draw, so what it costs the CPU is another matter than for dispatches.
 pub fn direct_srvs_ps() -> DirectSrvs {
     static MODE: std::sync::OnceLock<DirectSrvs> = std::sync::OnceLock::new();
     DIRECT_SRVS_PS_OVERRIDE
         .get()
-        .unwrap_or_else(|| *MODE.get_or_init(|| DirectSrvs::parse(std::env::var("LARP_DIRECT_SRVS_PS").ok().as_deref())))
+        .unwrap_or_else(|| {
+            *MODE.get_or_init(|| {
+                DirectSrvs::parse(Some(std::env::var("LARP_DIRECT_SRVS_PS").as_deref().unwrap_or("1")))
+            })
+        })
 }
 
 /// Temporarily overrides [`direct_srvs_ps`] on the current thread.
