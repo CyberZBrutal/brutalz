@@ -2,6 +2,17 @@
 
 Base: larp-more-better v0.6.3 (`af6892c`, engine `e605cbd`), unchanged apart from what is listed here.
 
+## Unreleased
+- Fixed: **on mouse and keyboard, the mouse buttons were gas and brake, and W / S did nothing at the wheel.** The
+  bundled `bindings.ini` already gave the pedals to W / S and the left button to the weapon, but the engine follows
+  that only with `keyboard_driving` on, which larp-more-better leaves off. It is on by default now, also for a
+  `bindings.ini` kept from before. Off: `keyboard_driving = 0`, or F10 > Controls > Vehicle.
+- R reloads (the `INPUT_RELOAD` line was never read), and at the wheel G is the horn. H, the headlights, works at
+  the wheel now, as it needs keyboard driving too.
+- Checked in the game, in a car: W, S, the two mouse buttons and H. R and G only by tests.
+- Still not read from `bindings.ini`: the other `INPUT_` lines (V camera, G quick throw, X shoulder, comma / period
+  radio, weapon slots, aircraft). Aiming from a car stays on Tab. In aircraft the mouse buttons are still the throttle.
+
 ## brutalz-0.7 (2026-12-19)
 - brutalz-0.7-test2 as it was tested, now the stable release: the DLSS 5 switch fix and the 21 VODKA shaders (both
   described below). Same `bin\larp.exe` and `larp-launcher.exe`.

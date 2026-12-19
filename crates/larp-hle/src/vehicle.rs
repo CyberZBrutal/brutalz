@@ -1,13 +1,13 @@
 //! Two opt-in vehicle controls for mouse and keyboard, build 1.0.2.1 only
 //! (RVAs from the preferred base `0x140000000`; the image's BLAKE3 hash is
-//! checked, and the bytes of the one call hooked). Both are off by default:
-//! the title then behaves as before.
+//! checked, and the bytes of the one call hooked). Keyboard driving is on by
+//! default in brutalz, the rest off: the title then behaves as before.
 //!
-//! - Keyboard driving (`controls.ini` `keyboard_driving = 1`, or
-//!   `LARP_KEYBOARD_DRIVING=1`): in the driver's seat of a car, boat or bike
+//! - Keyboard driving (off with `controls.ini` `keyboard_driving = 0`, or
+//!   `LARP_KEYBOARD_DRIVING=0`): in the driver's seat of a car, boat or bike
 //!   (not an aircraft), the move up / down keys (W / S) are the right / left
 //!   triggers (gas / brake), Shift / Ctrl lean (left stick up / down), and
-//!   the mouse's left / right buttons are the right / left shoulders.
+//!   the mouse's left button is the right shoulder (shoot).
 //!   `gameinput::mouse` applies it; [`seat`] tells it where the player sits.
 //! - Pilot-seat flight keys (`flight_*` / `flight_gear` in `controls.ini`,
 //!   bound by the Classic PC controls profile, unbound by default): in the

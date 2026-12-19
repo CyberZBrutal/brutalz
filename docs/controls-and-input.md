@@ -18,8 +18,9 @@ Auto mode accepts keyboard, mouse and controller input together by default (`mix
 |---|---|---|
 | **Move / Steer** | `W` `A` `S` `D` | Left Stick |
 | **Camera Look / Aim** | **Mouse Movement** *(or `I` `J` `K` `L`)* | Right Stick |
-| **Shoot / Accelerate (Gas)** | **Left Mouse Button** *(or `X`)* | Right Trigger (`RT`) |
-| **Aim / Brake / Reverse** | **Right Mouse Button** *(or `Z`)* | Left Trigger (`LT`) |
+| **Shoot** | **Left Mouse Button** *(or `X`)* | Right Trigger (`RT`); at the wheel `RB` |
+| **Aim** (on foot) | **Right Mouse Button** *(or `Z`)* | Left Trigger (`LT`) |
+| **Accelerate / Brake, reverse** | `W` / `S` | `RT` / `LT` at the wheel |
 | **Sprint** | `Left Shift` | `A` |
 | **Confirm / Accept** | `Enter` | `A` |
 | **Jump / Handbrake** | `Space` | `X` |
@@ -48,11 +49,11 @@ Auto mode accepts keyboard, mouse and controller input together by default (`mix
 ### Sharing `F10` settings (export / import)
 `F10` → Picture → **Export settings** writes every `F10` setting to `larp-settings-export.ini` beside `settings.ini` and shows it in Explorer; **Import settings** (same tab; `F10` → Display → Menu in the new look) reads such a file chosen in the Windows file dialog and applies it through the menu's own save. The file has `[larp-settings]` (`format`, `version = 1`), `[settings]` (the `settings.ini` options), `[menu]` (the menu's own options and start options) and `[controls]` (profile, mouse options, keyboard driving and, for a Custom profile, every binding). Unknown keys are ignored; invalid values are skipped, and the result line says how many were applied, skipped and ignored and whether some wait for the next start. Never exported or imported: folders and paths (`pipeline_cache_dir`, anything `*_dir` / path / DLL / device-like), and the memory budgets (`stream_budget`, `card_budget`), which depend on the machine. An option fixed by an environment variable or the command line is skipped.
 
-### Optional Vehicle Controls (off by default)
-- **Keyboard driving** (`keyboard_driving = 1` in `bindings.ini`, or `LARP_KEYBOARD_DRIVING=1`): in the driver's seat (not aircraft), `W` / `S` are gas / brake, `Shift` / `Ctrl` lean, and the right / left mouse buttons are `LB` / `RB`.
+### Vehicle Controls
+- **Keyboard driving** (on by default in brutalz; `keyboard_driving = 0` in `bindings.ini`, `LARP_KEYBOARD_DRIVING=0` or `F10` → Controls → Vehicle turns it off): in the driver's seat (not aircraft), `W` / `S` are gas / brake, `Shift` / `Ctrl` lean, and the left mouse button is `RB` (shoot). Off, the mouse buttons are gas / brake, as a controller's triggers.
 - **No vehicle camera auto-center** (`vehicle_auto_center = 0`, or `LARP_VEHICLE_AUTO_CENTER=0`): in a vehicle the camera stays where you left it.
 
-- **Horn / radio / headlights** (`horn = G`, `radio_wheel = Q`, `headlights = H` in `bindings.ini`; unbound by default): while driving with `keyboard_driving` on, hold to sound the horn (`LS`), send D-pad Left (radio on foot, indicator / vehicle menu at the wheel), or toggle headlights (`B`). The key's on-foot action is replaced at the wheel.
+- **Horn / radio / headlights** (`horn = G`, `radio_wheel = Q`, `headlights = H` in `bindings.ini`; the bundled file binds the horn to `G` and the headlights to `H`): while driving with `keyboard_driving` on, hold to sound the horn (`LS`), send D-pad Left (radio on foot, indicator / vehicle menu at the wheel), or toggle headlights (`B`). The key's on-foot action is replaced at the wheel.
 
 - **Pilot-seat flight keys** (`flight_throttle_up/down`, `flight_yaw_left/right`, `flight_pitch_down/up`, `flight_roll_left/right`, `flight_fire`, `flight_gear`; unbound by default, the **Classic PC** profile binds the keys below): in the pilot's seat of a plane or helicopter the keys send the pad inputs of the game's aircraft scheme: throttle / climb `RT`, brake / descend `LT`, yaw left / right `X` / `B`, pitch and roll on the left stick, fire `RB`, landing gear `L3`. Classic PC profile defaults (the keys of upstream PRs #482 / #794 plus the numpad as alternates): `W` or `Num8` nose down, `S` or `Num5` nose up, `A` or `Num4` roll left, `D` or `Num6` roll right, `Q` or `Num7` yaw left, `E` or `Num9` yaw right, `Num+` / `Num-` throttle up / down (`LMB` / `RMB` are `RT` / `LT` as always), `Space` or `Num0` fire, `G` landing gear. NumLock must be on for the numpad keys. A key bound to flying does only that while flying; `LMB` / `RMB` stay `RT` / `LT`. `flight_mouse = 1` (or `LARP_FLIGHT_MOUSE=1`, off by default) flies pitch / roll with the mouse instead of turning the camera. Not yet verified in game: the aircraft pad mapping follows the scheme described in upstream PRs #482 and #794.
 

@@ -366,7 +366,7 @@ impl AutoCenterMode {
 }
 
 static VEHICLE_AUTO_CENTER_MODE: AtomicU8 = AtomicU8::new(AutoCenterMode::On as u8);
-/// `keyboard_driving` / `LARP_KEYBOARD_DRIVING` (off by default; `crate::vehicle`).
+/// `keyboard_driving` / `LARP_KEYBOARD_DRIVING` (on by default in brutalz; `crate::vehicle`).
 static KEYBOARD_DRIVING: AtomicBool = AtomicBool::new(false);
 /// The capture was let go because the world map opened; taken back when it closes.
 static MAP_RELEASED: AtomicBool = AtomicBool::new(false);
@@ -1788,6 +1788,16 @@ fn spawn_binding_watcher() {
     });
 }
 
+/// `LARP_KEYBOARD_DRIVING`: keyboard driving is on unless turned off (brutalz). The bundled
+/// `bindings.ini` gives the pedals to W / S and the mouse buttons to the weapon, which the
+/// engine follows only with this on.
+fn keyboard_driving_from(env: Option<&str>) -> bool {
+    !matches!(
+        env.map(|v| v.trim().to_ascii_lowercase()).as_deref(),
+        Some("0" | "off" | "false" | "no")
+    )
+}
+
 fn store() -> &'static Mutex<LiveStore> {
     static STORE: OnceLock<Mutex<LiveStore>> = OnceLock::new();
     let st = STORE.get_or_init(|| {
@@ -1805,7 +1815,7 @@ fn store() -> &'static Mutex<LiveStore> {
             .and_then(|v| AutoCenterMode::parse(&v))
             .unwrap_or(AutoCenterMode::On);
         let mut keyboard_driving =
-            std::env::var("LARP_KEYBOARD_DRIVING").is_ok_and(|v| v.trim() == "1");
+            keyboard_driving_from(std::env::var("LARP_KEYBOARD_DRIVING").ok().as_deref());
 
         let mut bindings_entries: HashMap<String, String> = HashMap::new();
         let mut bindings_path: Option<PathBuf> = None;
@@ -3043,8 +3053,8 @@ pub fn vehicle_auto_center() -> bool {
 }
 
 /// Whether keyboard driving is asked for (`keyboard_driving`,
-/// `LARP_KEYBOARD_DRIVING`; off by default). `crate::vehicle::keyboard_driving`
-/// says whether it is on.
+/// `LARP_KEYBOARD_DRIVING`; on by default, [`keyboard_driving_from`]).
+/// `crate::vehicle::keyboard_driving` says whether it is on.
 pub fn keyboard_driving_wanted() -> bool {
     let _ = load_config();
     KEYBOARD_DRIVING.load(Ordering::Relaxed)
@@ -6104,6 +6114,55 @@ melee = Mouse4
             let cfg = build_bindings(&loaded("", &format!("handbrake = SPACE\n{on_foot}")));
             assert_eq!(cfg.handbrake_vk, 0x20, "{on_foot:?}");
             assert_eq!(space_at_the_wheel(&cfg), A, "{on_foot:?}");
+        }
+    }
+
+    #[test]
+    fn keyboard_driving_is_on_unless_turned_off() {
+        for on in [None, Some(""), Some("1"), Some("on")] {
+            assert!(keyboard_driving_from(on), "{on:?}");
+        }
+        for off in ["0", "off", "False", " no "] {
+            assert!(!keyboard_driving_from(Some(off)), "{off:?}");
+        }
+        for (ini, expected) in [("", true), ("keyboard_driving = 0\n", false), ("keyboard_driving = 1\n", true)] {
+            let (mut sens, mut invert, mut wheel, mut center) = (1.0, false, false, AutoCenterMode::On);
+            let mut driving = keyboard_driving_from(None);
+            let entries = loaded("", ini);
+            apply_scalar_options_from(&entries, &mut sens, &mut invert, &mut wheel, &mut center, &mut driving);
+            assert_eq!(driving, expected, "{ini:?}");
+        }
+    }
+
+    /// The bundled layouts at the wheel and on foot, as the pad the title reads.
+    #[test]
+    fn the_bundled_layouts_drive_with_w_and_s_and_shoot_with_the_mouse() {
+        let pedals = |cfg: &Bindings, keys: &[KeyState], mb: u32| {
+            let mut buttons = eval_buttons_in_context(cfg, keys, mb, true, false, false, false);
+            let bound = |vk: u8| f32::from(u8::from(bound_vk_held(keys, mb, vk)));
+            let (mut lt, mut rt, mut ly) = (bound(cfg.left_trigger_vk), bound(cfg.right_trigger_vk), 0.0);
+            apply_driving_overrides(cfg, keys, mb, false, false, &mut buttons, &mut lt, &mut rt, &mut ly);
+            (buttons, lt, rt)
+        };
+        for (text, reload) in [
+            (SHIPPED_BINDINGS_INI, X),
+            (include_str!("../../../../../packaging/frontier-launcher/bin/presets/default.ini"), X),
+            (include_str!("../../../../../packaging/frontier-launcher/bin/presets/classic.ini"), B),
+        ] {
+            let entries = loaded(text, "");
+            assert_eq!(entries.get("keyboard_driving").map(String::as_str), Some("1"));
+            let cfg = build_bindings(&entries);
+            assert_eq!(pedals(&cfg, &[ks(b'W')], 0), (0, 0.0, 1.0), "W is the gas");
+            assert_eq!(pedals(&cfg, &[ks(b'S')], 0), (0, 1.0, 0.0), "S is the brake");
+            assert_eq!(pedals(&cfg, &[], MB_LEFT), (RIGHT_SHOULDER, 0.0, 0.0), "the left button shoots");
+            assert_eq!(pedals(&cfg, &[], MB_RIGHT), (0, 0.0, 0.0), "the right button does not brake");
+            assert_eq!(at_the_wheel(&cfg, 0x20), A, "Space is the handbrake");
+            assert_eq!(at_the_wheel(&cfg, b'G'), LEFT_STICK, "G is the horn");
+            assert_eq!(at_the_wheel(&cfg, b'H'), B, "H is the headlights");
+            assert_eq!(on_foot(&cfg, b'G'), 0);
+            assert_eq!(on_foot(&cfg, b'R'), reload, "R reloads");
+            assert!(bound_vk_held(&[], MB_LEFT, cfg.right_trigger_vk), "on foot the left button shoots");
+            assert!(bound_vk_held(&[], MB_RIGHT, cfg.left_trigger_vk), "on foot the right button aims");
         }
     }
 
