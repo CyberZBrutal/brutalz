@@ -2,7 +2,7 @@
 
 Base: larp-more-better v0.6.3 (`af6892c`, engine `e605cbd`), unchanged apart from what is listed here.
 
-## Unreleased
+## brutalz-0.7.1 (2026-12-19)
 - Fixed: **on mouse and keyboard, the mouse buttons were gas and brake, and W / S did nothing at the wheel.** The
   bundled `bindings.ini` already gave the pedals to W / S and the left button to the weapon, but the engine follows
   that only with `keyboard_driving` on, which larp-more-better leaves off. It is on by default now, also for a
