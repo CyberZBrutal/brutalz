@@ -2,6 +2,24 @@
 
 Base: larp-more-better v0.6.3 (`af6892c`, engine `e605cbd`), unchanged apart from what is listed here.
 
+## brutalz-0.7.2 (2026-12-19)
+- Faster where the card is the limit: shaders reach their inputs by shorter paths.
+  - Pixel shaders of screen passes read their textures and read-only buffers from root tables, not through the heap
+    (`LARP_DIRECT_SRVS_PS`, `0` = off). Those passes and the longest scene materials get up to 4 constant buffers as
+    root views (`LARP_GFX_ULDC_PS_S2_CAP`, `0` = off; `LARP_GFX_ULDC_PS_S2_SCREEN`).
+  - A shader reads its interpolated inputs where they are first needed (`LARP_SHADER_SINK_INPUTS`, `0` = off).
+  - 4 more VODKA v0.7.7 shaders (screen-space GI, its temporal pass, material masks), with their inputs rebound to
+    brutalz's layout: 25 now. `.promo` files next to them say what each needs; when the engine's own translation does
+    not match, the replacement is refused. `shader_replace = off` in options.ini goes back.
+- Measured against 0.7.1 with VIrage (RTX 4090, i9-14900K, native 4K, no frame generation, DLSS 5 off, road flight by day
+  and by night, three runs each, alternated): fps 40.2 -> 42.1, 1% low 36.1 -> 38.5, p99 frame time 27.7 -> 26.0 ms, latency
+  39.9 -> 37.9 ms. The finished package, two runs each: 40.6 -> 42.3 fps, 1% low 37.0 -> 38.0,
+  p99 27.0 -> 26.3 ms, latency 39.2 -> 38.4 ms. No loss measured where the processor is the
+  limit. Photos at the same moments of the flight
+  look the same apart from the traffic, which changes from run to run.
+- Only an RTX 4090 was tested.
+- Shaders and pipelines are made again on the first start, as the translator changed.
+
 ## brutalz-0.7.1 (2026-12-19)
 - Fixed: **on mouse and keyboard, the mouse buttons were gas and brake, and W / S did nothing at the wheel.** The
   bundled `bindings.ini` already gave the pedals to W / S and the left button to the weapon, but the engine follows
