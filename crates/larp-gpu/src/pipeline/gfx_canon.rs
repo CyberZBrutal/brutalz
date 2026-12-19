@@ -79,7 +79,18 @@ pub(crate) fn ps_table_srvs() -> u32 {
     if larp_shader::emit::direct_srvs_ps().any() { MAX_TABLE_SRVS_PIXEL as u32 } else { 0 }
 }
 
-const _: () = assert!(VS_S23_DWORDS + MAX_TABLE_SRVS_PIXEL as u32 <= MAX_ROOT_SIGNATURE_DWORDS);
+/// The pixel stage's promoted constants past [`PS_S23_PROMO_SLOTS`], with a
+/// `LARP_GFX_ULDC_PS_S2_CAP` above that.
+pub(crate) fn ps_promo_more() -> u32 {
+    if u32::from(larp_shader::emit::e3_gfx_uldc_ps_s2_cap()) > PS_S23_PROMO_SLOTS { PS_S23_PROMO_MORE } else { 0 }
+}
+
+pub(crate) const PS_S23_PROMO_MORE: u32 = 2;
+
+const _: () = assert!(
+    VS_S23_DWORDS + PS_S23_PROMO_MORE * ROOT_VIEW_DWORDS + MAX_TABLE_SRVS_PIXEL as u32 * TABLE_DWORDS
+        <= MAX_ROOT_SIGNATURE_DWORDS
+);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum GfxCanonKind {
@@ -153,9 +164,9 @@ impl GfxCanonKind {
         }
     }
 
-    pub(crate) const fn ps_promo_slots(self) -> u32 {
+    pub(crate) fn ps_promo_slots(self) -> u32 {
         if self.s23() {
-            PS_S23_PROMO_SLOTS
+            PS_S23_PROMO_SLOTS + ps_promo_more()
         } else {
             0
         }
@@ -169,11 +180,11 @@ impl GfxCanonKind {
         self.ps_flat_base() + self.ps_flat_slots()
     }
 
-    pub(crate) const fn ps_cbv_params(self) -> std::ops::Range<u32> {
+    pub(crate) fn ps_cbv_params(self) -> std::ops::Range<u32> {
         self.ps_flat_base()..self.ps_promo_base() + self.ps_promo_slots()
     }
 
-    pub(crate) const fn ps_table_srv_base(self) -> u32 {
+    pub(crate) fn ps_table_srv_base(self) -> u32 {
         self.ps_promo_base() + self.ps_promo_slots()
     }
 
@@ -186,7 +197,8 @@ impl GfxCanonKind {
     }
 
     pub(crate) fn dwords(self) -> u32 {
-        self.ps_table_srvs() * TABLE_DWORDS + match self {
+        let more = if self.s23() { ps_promo_more() * ROOT_VIEW_DWORDS } else { 0 };
+        self.ps_table_srvs() * TABLE_DWORDS + more + match self {
             GfxCanonKind::Mesh => MS_DWORDS,
             GfxCanonKind::Vertex => VS_DWORDS,
             GfxCanonKind::MeshS23 => MS_S23_DWORDS,
@@ -665,22 +677,26 @@ mod tests {
         ps.table_srvs = (0..MAX_TABLE_SRVS_PIXEL as u8)
             .map(|reg| TableSrv { reg, table_slot: 0, entry_idx: u16::from(reg), shape: 2 })
             .collect();
-        for (first, visibility, kind) in [
-            (&ms, D3D12_SHADER_VISIBILITY_MESH, GfxCanonKind::MeshS23),
-            (&vs, D3D12_SHADER_VISIBILITY_VERTEX, GfxCanonKind::VertexS23),
+        for (cap, first, visibility, kind) in [
+            (0, &ms, D3D12_SHADER_VISIBILITY_MESH, GfxCanonKind::MeshS23),
+            (0, &vs, D3D12_SHADER_VISIBILITY_VERTEX, GfxCanonKind::VertexS23),
+            (4, &ms, D3D12_SHADER_VISIBILITY_MESH, GfxCanonKind::MeshS23),
+            (4, &vs, D3D12_SHADER_VISIBILITY_VERTEX, GfxCanonKind::VertexS23),
         ] {
-            let stages = [(first, visibility, false), (&ps, D3D12_SHADER_VISIBILITY_PIXEL, false)];
-            let off = desc(kind, RootDataStatic::Off).0.len() as u32;
-            assert_eq!(try_map(&stages, true), Err(GfxCanonRefusal::TableSrv));
-            with_direct_srvs_ps(DirectSrvs::ALL, || {
-                let (params, ranges) = desc(kind, RootDataStatic::Off);
-                assert_eq!(params.len() as u32, off + MAX_TABLE_SRVS_PIXEL as u32);
-                assert_eq!(ranges.len(), 2 + MAX_TABLE_SRVS_PIXEL);
-                assert!(root_signature_dwords(&params) <= MAX_ROOT_SIGNATURE_DWORDS);
-                let mapped = try_map(&stages, true).unwrap();
-                assert!(mapped.stages[0].table_srvs.is_empty());
-                assert_eq!(mapped.stages[1].table_srvs.first().unwrap().1, off);
-                assert_eq!(mapped.stages[1].table_srvs.last().unwrap().1, params.len() as u32 - 1);
+            larp_shader::emit::with_e3_gfx_uldc_ps_s2_cap(cap, || {
+                let stages = [(first, visibility, false), (&ps, D3D12_SHADER_VISIBILITY_PIXEL, false)];
+                let off = desc(kind, RootDataStatic::Off).0.len() as u32;
+                assert_eq!(try_map(&stages, true), Err(GfxCanonRefusal::TableSrv));
+                with_direct_srvs_ps(DirectSrvs::ALL, || {
+                    let (params, ranges) = desc(kind, RootDataStatic::Off);
+                    assert_eq!(params.len() as u32, off + MAX_TABLE_SRVS_PIXEL as u32);
+                    assert_eq!(ranges.len(), 2 + MAX_TABLE_SRVS_PIXEL);
+                    assert!(root_signature_dwords(&params) <= MAX_ROOT_SIGNATURE_DWORDS);
+                    let mapped = try_map(&stages, true).unwrap();
+                    assert!(mapped.stages[0].table_srvs.is_empty());
+                    assert_eq!(mapped.stages[1].table_srvs.first().unwrap().1, off);
+                    assert_eq!(mapped.stages[1].table_srvs.last().unwrap().1, params.len() as u32 - 1);
+                });
             });
         }
     }

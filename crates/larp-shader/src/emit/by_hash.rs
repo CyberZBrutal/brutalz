@@ -216,6 +216,15 @@ pub(super) fn current_hash() -> u64 {
     HASH.get()
 }
 
+/// Compute programs whose views stay in the heap with `LARP_DIRECT_SRVS` on: read directly
+/// they took longer (0.21 to 0.31 ms a frame on an RTX 4090).
+const VIEWS_STAY_IN_HEAP: &[u64] = &[0x915e_d81e_a580_a276];
+
+/// Whether program `h` is one of [`VIEWS_STAY_IN_HEAP`].
+pub(super) fn views_stay_in_heap(h: u64) -> bool {
+    VIEWS_STAY_IN_HEAP.contains(&h)
+}
+
 /// What is done differently for a program.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Rule {
@@ -1354,9 +1363,9 @@ fn feed_translator_toggles(c: &Container, p: &crate::NativeProgram, f: &mut Feed
         f.u64(27);
         any = true;
     }
-    if promo_active && super::direct_srvs_of(p.stage).any() {
+    if super::lower::direct_views_for(p.stage) {
         f.u64(8);
-        f.u64(40);
+        f.u64(41);
         f.u64(super::direct_srvs_of(p.stage).key());
         any = true;
     }

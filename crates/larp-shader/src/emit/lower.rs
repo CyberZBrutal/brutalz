@@ -4390,6 +4390,31 @@ pub(super) fn uldc_promo_for(stage: HwStage) -> bool {
         && !(super::uldc_no_promo_gfx_enabled() && stage != HwStage::Cs)
 }
 
+/// Whether a shader of `stage` takes direct views now: not where a retry turned the promoted
+/// constants off for want of room in the root, which the direct views go with. A pixel shader
+/// takes them with no promoted constants as well (its cap of those is another switch).
+pub(super) fn direct_views_for(stage: HwStage) -> bool {
+    super::direct_srvs_of(stage).any()
+        && match stage {
+            HwStage::Ps => {
+                super::promo_cbv_uldc_override() != Some(false)
+                    && super::e3_gfx_uldc_s3_enabled()
+            }
+            _ => uldc_promo_for(stage),
+        }
+}
+
+/// Whether direct views make the program cheaper. A pixel shader takes them only as a screen
+/// pass, which is given nothing but its position: drawn once or a few times a frame it gains a
+/// fifth of its time, where the shaders of the scene's surfaces, thousands of draws with views
+/// of their own each, took up to an eighth longer (RTX 4090, 4K).
+fn direct_views_pay(x: &Parts<'_>) -> bool {
+    match x.native.stage {
+        HwStage::Ps => x.inputs.iter().all(|e| e.kind == 3),
+        _ => !super::by_hash::views_stay_in_heap(super::by_hash::current_hash()),
+    }
+}
+
 /// The registers of the views a compute or pixel shader reads directly (`LARP_DIRECT_SRVS`), by table
 /// and entry: the textures and read-only buffers at fixed places of its tables, the most used
 /// first, as many as its root signature has room for. A place that is also written, or read as
@@ -4402,7 +4427,7 @@ fn select_table_srvs(
     promoted: u32,
 ) -> BTreeMap<(u8, u16), u8> {
     let mode = super::direct_srvs_of(x.native.stage);
-    if !mode.any() || !uldc_promo_for(x.native.stage) {
+    if !direct_views_for(x.native.stage) || !direct_views_pay(x) {
         return BTreeMap::new();
     }
     let mut uses: BTreeMap<(u8, u16), u32> = BTreeMap::new();
@@ -4448,9 +4473,9 @@ fn select_table_srvs(
     // The host's own words and views, the flat tables and the promoted constants.
     let taken = user + 12 + views * 2 + super::shader::MAX_FLAT_TABLES_COMPUTE as u32 * 2 + promoted * 2;
     let room = match x.native.stage {
-        // A pixel shader shares the root with the stage before it, which takes its own words,
-        // tables and views there.
-        HwStage::Ps => (44u32.saturating_sub(taken) as usize).min(super::shader::MAX_TABLE_SRVS_PIXEL),
+        // The shared graphics roots have a place for each; a pipeline with a root of its own that
+        // passes 64 DWORDs takes the stage again without them (`RootBudgetRetry`).
+        HwStage::Ps => super::shader::MAX_TABLE_SRVS_PIXEL,
         _ => (60u32.saturating_sub(taken) as usize).min(super::shader::MAX_TABLE_SRVS_COMPUTE),
     };
     ranked.into_iter().take(room).enumerate().map(|(n, (key, _))| (key, n as u8)).collect()
