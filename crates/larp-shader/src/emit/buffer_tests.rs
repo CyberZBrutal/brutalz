@@ -986,6 +986,53 @@ mod gpu {
         build_cs_full(body, heap, [1, 1, 1], false, false, extra_uav, check)
     }
 
+    std::thread_local! {
+        /// Table dwords [`build_cs_full`] also declares read-only views at.
+        static EXTRA_SRVS: std::cell::Cell<&'static [u32]> = const { std::cell::Cell::new(&[]) };
+    }
+
+    /// A program that reads a 2D texture at table entry 1 and a raw buffer at entry 2, under
+    /// `LARP_DIRECT_SRVS` `mode`.
+    fn texture_and_buffer_cs(mode: super::super::DirectSrvs) -> HostShader {
+        let mut body = s_load_dwordx4(16, 4).to_vec();
+        body[0] += 1 << 18; // s_load_dwordx8
+        body[1] |= 32;
+        let mut buffer = s_load_dwordx4(12, 4);
+        buffer[1] |= 64;
+        body.extend(buffer);
+        // image_load v5, v[1:2], s[16:23], dmask 1, 2D, unorm; then the buffer's dword at v5
+        body.extend([0xf000_1108, 4 << 16 | 5 << 8 | 1]);
+        body.extend(mubuf(0x0c, 0, 5, 12, false, 0));
+        body.extend(mubuf(0x0c, 6, 1, 12, false, 4));
+        EXTRA_SRVS.set(&[8, 16]);
+        let shader = super::super::with_promo_cbv_uldc(true, || {
+            super::super::with_flat_table_uldc(true, || super::super::with_direct_srvs(mode, || build_cs(&body, false)))
+        });
+        EXTRA_SRVS.set(&[]);
+        shader
+    }
+
+    #[test]
+    fn direct_views_take_fixed_table_textures_and_raw_buffers() {
+        use super::super::{DirectSrvs, TableSrv};
+        // (the raw buffer is read twice, so it is the first)
+        let raw = TableSrv { reg: 0, table_slot: 1, entry_idx: 2, shape: 11 };
+        let texture = TableSrv { reg: 1, table_slot: 1, entry_idx: 1, shape: 2 };
+        assert_eq!(texture_and_buffer_cs(DirectSrvs::OFF).table_srvs, []);
+        assert_eq!(texture_and_buffer_cs(DirectSrvs::ALL).table_srvs, [raw, texture]);
+        assert_eq!(texture_and_buffer_cs(DirectSrvs::RAW).table_srvs, [raw]);
+        let only = texture_and_buffer_cs(DirectSrvs::TEXTURES);
+        assert!(only.table_srvs.iter().all(|v| v.shape == 2) && only.table_srvs.len() == 1, "{:?}", only.table_srvs);
+        // The table's layout is told of the texture's entry: its word is taken as a slot.
+        assert!(only.slot_views.contains(&(1, 1)), "{:?}", only.slot_views);
+    }
+
+    #[test]
+    fn the_written_view_is_never_a_direct_one() {
+        let shader = texture_and_buffer_cs(super::super::DirectSrvs::ALL);
+        assert!(shader.table_srvs.iter().all(|v| v.entry_idx != 0), "{:?}", shader.table_srvs);
+    }
+
     fn build_cs_full(
         body: &[u32],
         heap: bool,
@@ -1043,6 +1090,9 @@ mod gpu {
         };
         if let Some(table_offset_dwords) = extra_uav {
             native.used.push(UsedResource { table_offset_dwords, ..native.used[0] });
+        }
+        for &table_offset_dwords in EXTRA_SRVS.get() {
+            native.used.push(UsedResource { kind: ResourceType::Srv, table_offset_dwords, ..native.used[0] });
         }
         if heap {
             native.layout.push(RootParam {
@@ -1103,6 +1153,7 @@ mod gpu {
             slot_views: l.slot_views,
                 flat_tables: l.flat_tables,
                 promo_cbvs: l.promo_cbvs,
+                table_srvs: l.table_srvs,
         };
         if let Ok(mut v) = validator::Validator::load(validator::Validator::default_path().as_deref()) {
             let mut copy = shader.dxil.clone();

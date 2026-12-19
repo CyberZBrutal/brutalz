@@ -1243,6 +1243,8 @@ struct Scratch {
     flat_vas: Vec<(u8, u64)>,
     table_ats: Vec<(u8, At)>,
     promo_vas: Vec<(u32, u64)>,
+    /// The host views of the stage's direct views, by register ([`State::stage_lists`]).
+    direct: Vec<(u8, u64)>,
     /// [`State::memory_ready`]: the root views' addresses and the root
     /// constants.
     addresses: Vec<u64>,
@@ -1260,12 +1262,13 @@ struct Scratch {
 impl Scratch {
     fn clear(&mut self) {
         use crate::host::Reuse;
-        let Scratch { values, made, flat_vas, table_ats, promo_vas, addresses, constants, rtvs, words, starts, selected } = self;
+        let Scratch { values, made, flat_vas, table_ats, promo_vas, direct, addresses, constants, rtvs, words, starts, selected } = self;
         values.reuse();
         made.reuse();
         flat_vas.reuse();
         table_ats.reuse();
         promo_vas.reuse();
+        direct.reuse();
         addresses.reuse();
         constants.reuse();
         rtvs.reuse();
@@ -5523,6 +5526,14 @@ impl State {
                 unsafe { self.sent.set(list, compute, param, Arg::Cbv, gpu) };
             }
             self.scratch.promo_vas = promo_vas;
+            for &(view, param) in &stage.table_srvs {
+                let Some(&(_, gpu)) = self.scratch.direct.iter().find(|d| d.0 == view.reg) else {
+                    once!("draw: dropped, a direct view of its shader has no place in its tables' lists");
+                    return false;
+                };
+                // SAFETY: an open list; the slot is in the bound view heap.
+                unsafe { self.sent.set(list, compute, param, Arg::Table, gpu) };
+            }
             if !stage.canon_unused_cbvs.is_empty() && (p.gfx_canon || !cs_canon_skip_zero_fill_enabled()) {
                 let mut zero_va = 0u64;
                 for &param in &stage.canon_unused_cbvs {
@@ -8038,7 +8049,9 @@ impl State {
         if !t.host.half_views.is_empty() {
             crate::halves::add(crate::halves::N::Binds, 1);
         }
-        let cache_on = draw_byte_views_cache_on() && !has_flat;
+        // (a list found in that cache has its words nowhere on the CPU, and the direct views are
+        // taken from them)
+        let cache_on = draw_byte_views_cache_on() && !has_flat && plan.table_srvs.is_empty();
         let list_id = list.id();
         if cache_on && self.own_cache_list != list_id {
             self.own_cache_list = list_id;
@@ -8313,6 +8326,19 @@ impl State {
         if lone && need_t252 {
             words.push(host.title_null());
             starts.push(Placed { slot: 0, source: Source::Own(0), len: 1, chunk: 0, offset: 0, gpu: 0, room: 0 });
+        }
+        // The views the stage reads directly: those its lists name, as its code would find them.
+        self.scratch.direct.clear();
+        for view in &plan.table_srvs {
+            let word = starts.iter().find(|p| p.slot == view.table_slot).and_then(|p| {
+                let k = usize::from(view.entry_idx);
+                match p.source {
+                    Source::Table(table) => self.built_ref(compute, table).words.get(k).copied(),
+                    Source::Own(start) => words[start..start + p.len].get(k).copied(),
+                }
+            });
+            let slot = word.map_or(host.title_null(), |w| direct_slot(w, view.shape, host.title_null()));
+            self.scratch.direct.push((view.reg, host.gpu_handle(slot).ptr));
         }
         // The stage's own lists, together.
         if !words.is_empty() {
@@ -11697,6 +11723,32 @@ fn single_read_stand() -> bool {
 }
 
 /// Group the promotions for one table by entry, keeping the largest reach.
+#[test]
+fn a_direct_view_is_the_slot_the_shader_would_find() {
+    // (a word's bits 28..30 pack a raw view's shift, bit 31 says its bytes lie in the heap view)
+    assert_eq!(direct_slot(0x6000_0123, 2, 9), 0x123);
+    assert_eq!(direct_slot(0x6000_0123, 11, 9), 0x123);
+    assert_eq!(direct_slot(0x8000_0123, 11, 9), larp_shader::emit::heap_view_slot());
+}
+
+/// The host heap slot of a direct view (`larp_shader::emit::TableSrv`) whose list's word is
+/// `word`, as the shader finds it from the word: a raw buffer whose bytes lie in the heap view
+/// is read through that view, the packed shift is no part of a slot, and a slot past the
+/// title's reads the null one.
+fn direct_slot(word: u32, shape: u8, null: u32) -> u32 {
+    use larp_shader::emit::{BYTES_IN_HEAP, heap_view_slot, view_heap_limit};
+    let slot = match shape {
+        11 if word & BYTES_IN_HEAP != 0 => heap_view_slot(),
+        11 => word & 0x1fff_ffff,
+        _ => word & 0x9fff_ffff,
+    };
+    match view_heap_limit() {
+        0 => slot,
+        limit if slot > limit => null,
+        _ => slot,
+    }
+}
+
 fn table_promo_reaches(promo_cbvs: &[larp_shader::emit::PromoCbv], table_slot: u8) -> Vec<(u32, u64)> {
     let mut reaches: Vec<_> = promo_cbvs.iter()
         .filter(|c| c.table_slot == table_slot)

@@ -399,6 +399,8 @@ pub(crate) struct Stage {
     /// `W11-PROMO-CBV-ULDC` `space2` promoted constant-buffer Root CBVs: `(PromoCbv, host_root_param)`.
     pub(crate) promo_cbvs: Vec<(larp_shader::emit::PromoCbv, u32)>,
     pub(crate) promo_window: bool,
+    /// The views read directly (`LARP_DIRECT_SRVS`): `(TableSrv, host_root_param)`.
+    pub(crate) table_srvs: Vec<(larp_shader::emit::TableSrv, u32)>,
     pub(crate) canon_unused_cbvs: Vec<u32>,
     pub(crate) root_srvs: Vec<(u8, u32)>,
     /// Root UAVs: one-view tables.
@@ -435,6 +437,7 @@ pub(crate) struct Plan {
     pub(crate) flat_tables: Vec<(u8, u32)>,
     /// Promoted `space2` constant-buffer Root CBVs (`W11-PROMO-CBV-ULDC`).
     pub(crate) promo_cbvs: Vec<larp_shader::emit::PromoCbv>,
+    pub(crate) table_srvs: Vec<larp_shader::emit::TableSrv>,
     /// It reads title memory by address (`t<SLOT_MEMORY>`); it traces a
     /// host structure (a structure view's root SRV).
     pub(crate) memory: bool,
@@ -508,6 +511,7 @@ impl Plan {
             .chain(table_used.iter().map(|u| u.slot))
             .chain(host.flat_tables.iter().map(|&(slot, _)| slot))
             .chain(host.promo_cbvs.iter().map(|c| c.table_slot))
+            .chain(host.table_srvs.iter().map(|v| v.table_slot))
             .collect();
         slots.sort_unstable();
         slots.dedup();
@@ -570,10 +574,11 @@ impl Plan {
             .collect();
         let needs_t252 = host.root_srvs.contains(&SLOT_TABLES);
         Plan {
-            lists: needs_t252 || !host.flat_tables.is_empty() || !host.promo_cbvs.is_empty(),
+            lists: needs_t252 || !host.flat_tables.is_empty() || !host.promo_cbvs.is_empty() || !host.table_srvs.is_empty(),
             needs_t252,
             flat_tables: host.flat_tables.clone(),
             promo_cbvs: host.promo_cbvs.clone(),
+            table_srvs: host.table_srvs.clone(),
             memory: host.root_srvs.contains(&SLOT_MEMORY),
             structures: host.root_srvs.iter().any(|&s| sites::is_rtas_slot(s)),
             biased,
@@ -1142,6 +1147,7 @@ impl HostPipeline {
                             promo_window: t.user_data.iter().any(|u| {
                                 u.root == larp_shader::native::RootType::Other(larp_shader::emit::USER_PROMO_DELTAS_WIDE)
                             }),
+                            table_srvs: Vec::new(),
                             canon_unused_cbvs: mapped.unused_cbv_params,
                             root_srvs: mapped.root_srvs,
                             root_uavs: Vec::new(),
@@ -1204,6 +1210,7 @@ impl HostPipeline {
                                 flat_tables: mapped.flat_tables,
                                 promo_cbvs: mapped.promo_cbvs,
                                 promo_window,
+                                table_srvs: mapped.table_srvs,
                                 canon_unused_cbvs: mapped.unused_cbv_params,
                                 root_srvs: mapped.root_srvs,
                                 root_uavs: mapped.root_uavs,
@@ -1282,6 +1289,7 @@ impl HostPipeline {
                         flat_tables: Vec::new(),
                         promo_cbvs: Vec::new(),
                         promo_window,
+                        table_srvs: Vec::new(),
                         canon_unused_cbvs: Vec::new(),
                         root_srvs: Vec::new(),
                         root_uavs: Vec::new(),
@@ -1434,6 +1442,10 @@ impl HostPipeline {
                             },
                             ShaderVisibility: visibility,
                         });
+                    }
+                    for &view in &t.table_srvs {
+                        stage.table_srvs.push((view, params.len() as u32));
+                        super::cs_canon::push_table_srv(&mut params, &mut ranges, view.reg, visibility);
                     }
                     let (registers, declared_desc) = super::cs_canon::declared_static_samplers(t, aniso16);
                     places.extend(super::samplers::places(&host.device, &declared_desc));
@@ -1626,6 +1638,7 @@ impl HostPipeline {
                     && !s.walks_listed
                     && s.flat_tables.is_empty()
                     && s.promo_cbvs.is_empty()
+                    && s.table_srvs.is_empty()
                     && s.canon_unused_cbvs.is_empty()
                     && s.plan.tables.iter().all(|tp| tp.indexed.is_empty())
             });
@@ -1754,6 +1767,7 @@ impl HostPipeline {
                     && !s.walks_listed
                     && s.flat_tables.is_empty()
                     && s.promo_cbvs.is_empty()
+                    && s.table_srvs.is_empty()
                     && s.canon_unused_cbvs.is_empty()
                     && s.plan.tables.iter().all(|tp| tp.indexed.is_empty())
             });
@@ -1914,6 +1928,7 @@ impl HostPipeline {
                 && !s.walks_listed
                 && s.flat_tables.is_empty()
                 && s.promo_cbvs.is_empty()
+                && s.table_srvs.is_empty()
                 && s.canon_unused_cbvs.is_empty()
                 && s.plan.tables.iter().all(|tp| tp.indexed.is_empty())
         });
@@ -2896,6 +2911,7 @@ impl HostPipeline {
             flat_tables: Vec::new(),
             promo_cbvs: Vec::new(),
             promo_window: false,
+            table_srvs: Vec::new(),
             canon_unused_cbvs: Vec::new(),
             root_srvs: vec![(larp_shader::emit::SLOT_TABLES, 1)],
             root_uavs: Vec::new(),

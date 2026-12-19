@@ -27,6 +27,24 @@ pub const LAYER_CONSTANTS_BYTES: u32 = 128;
 /// Where `W11-PROMO-CBV-ULDC` promoted constant-buffer Root CBVs are bound:
 /// `b<reg>, space 2` (`reg in 0..stage_max_promo(stage)`).
 pub const PROMO_CBV_SPACE: u32 = 2;
+
+/// The register space of the direct views (`LARP_DIRECT_SRVS`): textures and read-only
+/// buffers at a fixed place of a view table, each bound as a root table of one view, so the
+/// shader does not read a heap slot from the table's list to make the handle.
+pub const TABLE_SRV_SPACE: u32 = 2;
+/// The most direct views a compute shader has (one root DWORD each).
+pub const MAX_TABLE_SRVS_COMPUTE: usize = 16;
+
+/// One direct view: `t<reg>` in [`TABLE_SRV_SPACE`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct TableSrv {
+    pub reg: u8,
+    /// The title's root parameter of the table, and the entry in it.
+    pub table_slot: u8,
+    pub entry_idx: u16,
+    /// The DXIL resource kind (11: raw buffer, whose bytes may lie in the heap view).
+    pub shape: u8,
+}
 /// Maximum byte end reachable inside a promoted `space2` Root CBV (`65536 - 256 = 65280`),
 /// guaranteeing `delta * 16 + max_bytes <= 65536` (4096 rows) even at max 4-bit row delta `15`.
 pub const PROMO_CBV_MAX_BYTES: u32 = 65_280;
@@ -426,6 +444,8 @@ pub(crate) struct Shader {
     /// Promoted constant-buffer Root CBVs in [`PROMO_CBV_SPACE`]:
     /// `(PromoCbv, handle)`.
     pub promo_cbvs: Vec<(PromoCbv, V)>,
+    /// Direct views in [`TABLE_SRV_SPACE`]: the view, its second property word, its handle.
+    pub table_srvs: Vec<(TableSrv, u32, V)>,
     /// Root SRVs (raw buffers) read, likewise.
     pub root_srvs: Vec<(u8, V)>,
     /// Root UAVs (raw buffers) read or written, likewise.
@@ -536,6 +556,7 @@ impl Shader {
             layer_cbv: None,
             flat_tables: Vec::new(),
             promo_cbvs: Vec::new(),
+            table_srvs: Vec::new(),
             root_srvs: Vec::new(),
             root_uavs: Vec::new(),
             flags: 0,
@@ -825,6 +846,23 @@ impl Shader {
         let h = self.annotate(block, h, 13, 65536);
         self.promo_cbvs.push((cbv, h));
         h
+    }
+
+    /// The handle of direct view `srv`, annotated with `props`, made in the entry block. None
+    /// when its register is already declared as another kind of view.
+    pub fn table_srv_handle(&mut self, srv: TableSrv, props: (u32, u32)) -> Option<V> {
+        if let Some(&(old, p1, h)) = self.table_srvs.iter().find(|r| r.0.reg == srv.reg) {
+            return (old == srv && p1 == props.1).then_some(h);
+        }
+        let r = self.m.i32(u32::from(srv.reg));
+        let bind = [r, r, self.m.i32(TABLE_SRV_SPACE), self.m.i8(0)];
+        let bind = self.m.aggregate(self.t.bind, &bind);
+        let f = self.m.bool(false);
+        let block = self.entry;
+        let h = self.op(block, "createHandleFromBinding", Attr::ReadNone, self.t.handle, 217, &[bind, r, f]);
+        let h = self.annotate(block, h, props.0, props.1);
+        self.table_srvs.push((srv, props.1, h));
+        Some(h)
     }
 
     /// The handle of the layer's constants, `b13 space50` (the HDR tone mapping's settings,
@@ -1346,6 +1384,7 @@ impl Shader {
             || !self.flat_tables.is_empty()
             || !self.promo_cbvs.is_empty()
             || !self.root_srvs.is_empty()
+            || !self.table_srvs.is_empty()
             || !self.root_uavs.is_empty()
         {
             let empty = self.m.md_str("");
@@ -1464,7 +1503,7 @@ impl Shader {
                 cbvs = Some(self.m.md_node(cbv_list));
             }
             let mut srvs = None;
-            if !self.root_srvs.is_empty() {
+            if !self.root_srvs.is_empty() || !self.table_srvs.is_empty() {
                 let ty = self
                     .m
                     .named_struct("struct.ByteAddressBuffer", vec![self.t.i32]);
@@ -1499,6 +1538,51 @@ impl Shader {
                         kind: 4,
                         space: ROOT_CBV_SPACE,
                         register: u32::from(slot),
+                        dxil_kind: shape,
+                    });
+                }
+                let mut direct = self.table_srvs.clone();
+                direct.sort_unstable_by_key(|d| d.0.reg);
+                for (srv, props1, _) in direct {
+                    let shape = u32::from(srv.shape);
+                    let (value, extra, kind) = if shape == 11 {
+                        (u, None, 4)
+                    } else {
+                        let uint = props1 & 0xff == 5;
+                        let elem = if uint { self.t.i32 } else { self.t.f32 };
+                        let vec4 = self.m.vector(4, elem);
+                        let class = match shape {
+                            1 => "Texture1D",
+                            2 => "Texture2D",
+                            4 => "Texture3D",
+                            5 => "TextureCube",
+                            6 => "Texture1DArray",
+                            7 => "Texture2DArray",
+                            9 => "TextureCubeArray",
+                            _ => "Buffer",
+                        };
+                        let elem = if uint { "uint" } else { "float" };
+                        let ty = self.m.named_struct(&format!("class.{class}<vector<{elem}, 4> >"), vec![vec4]);
+                        let p = self.m.ptr(ty);
+                        let extra = vec![Some(i32c(&mut self, 0)), Some(i32c(&mut self, props1 & 0xff))];
+                        (self.m.undef(p), Some(self.m.md_node(extra)), 3)
+                    };
+                    let ops = vec![
+                        Some(i32c(&mut self, list.len() as u32)),
+                        Some(self.m.md_value(value)),
+                        Some(empty),
+                        Some(i32c(&mut self, TABLE_SRV_SPACE)),
+                        Some(i32c(&mut self, u32::from(srv.reg))),
+                        Some(i32c(&mut self, 1)),
+                        Some(i32c(&mut self, shape)),
+                        Some(i32c(&mut self, 0)),
+                        extra,
+                    ];
+                    list.push(Some(self.m.md_node(ops)));
+                    bindings.push(Binding {
+                        kind,
+                        space: TABLE_SRV_SPACE,
+                        register: u32::from(srv.reg),
                         dxil_kind: shape,
                     });
                 }
@@ -1674,7 +1758,8 @@ impl Shader {
         // DXIL SM 6.6 dxv sets RAW_BUFFERS (1<<4) strictly from declared dx.resources
         // raw/structured SRV/UAV bindings (NOT createHandleFromHeap dynamic resources).
         let declares_raw_view = !self.root_uavs.is_empty()
-            || self.root_srvs.iter().any(|&(slot, _)| !super::sites::is_rtas_slot(slot));
+            || self.root_srvs.iter().any(|&(slot, _)| !super::sites::is_rtas_slot(slot))
+            || self.table_srvs.iter().any(|v| v.0.shape == 11);
         if declares_raw_view {
             self.flags |= flags::RAW_BUFFERS;
         } else {

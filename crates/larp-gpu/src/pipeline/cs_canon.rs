@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::{Mutex, OnceLock};
 
 use larp_shader::emit::{
-    FLAT_TABLE_SPACE, PROMO_CBV_SPACE, PromoCbv, ROOT_CBV_SPACE, SAMPLER_SPACE, SLOT_FAULTS,
+    FLAT_TABLE_SPACE, MAX_TABLE_SRVS_COMPUTE, PROMO_CBV_SPACE, PromoCbv, TABLE_SRV_SPACE, TableSrv, ROOT_CBV_SPACE, SAMPLER_SPACE, SLOT_FAULTS,
     SLOT_MEMORY, SLOT_SHIFTS, SLOT_STRIDES, SLOT_TABLES, StaticSampler, USER_DATA_SPACE, sites,
 };
 use windows::Win32::Graphics::Direct3D::ID3DBlob;
@@ -46,6 +46,13 @@ pub(crate) const STD_PARAM_SLOT_STRIDES: u32 = 3;
 pub(crate) const STD_PARAM_FLAT_0: u32 = 4;
 pub(crate) const STD_PARAM_FLAT_1: u32 = 5;
 pub(crate) const STD_PARAM_PROMO_BASE: u32 = 6;
+pub(crate) const STD_PARAM_TABLE_SRV_BASE: u32 = STD_PARAM_PROMO_BASE + CS_CANON_STD_PROMO_CAP as u32;
+
+/// The tables of one view the standard root ends with, for the direct views of
+/// `LARP_DIRECT_SRVS`: none while that is off, and the root is as it was without them.
+pub(crate) fn std_table_srvs() -> usize {
+    if larp_shader::emit::direct_srvs().any() { MAX_TABLE_SRVS_COMPUTE } else { 0 }
+}
 
 pub(crate) const RT_PARAM_USER_DATA: u32 = 0;
 pub(crate) const RT_PARAM_SLOT_TABLES: u32 = 1;
@@ -73,9 +80,9 @@ pub(crate) enum CsCanonKind {
 }
 
 impl CsCanonKind {
-    pub(crate) const fn dword_budget(self) -> u32 {
+    pub(crate) fn dword_budget(self) -> u32 {
         match self {
-            CsCanonKind::Standard => CS_CANON_STD_DWORDS,
+            CsCanonKind::Standard => CS_CANON_STD_DWORDS + std_table_srvs() as u32,
             CsCanonKind::ExtendedRt => CS_CANON_RT_DWORDS,
         }
     }
@@ -279,6 +286,7 @@ pub(crate) struct MappedCsCanon {
     pub(crate) user_data: Option<(u32, u32)>,
     pub(crate) flat_tables: Vec<(u8, u32)>,
     pub(crate) promo_cbvs: Vec<(PromoCbv, u32)>,
+    pub(crate) table_srvs: Vec<(TableSrv, u32)>,
     pub(crate) root_srvs: Vec<(u8, u32)>,
     pub(crate) root_uavs: Vec<(u8, u32)>,
     pub(crate) unused_cbv_params: Vec<u32>,
@@ -437,6 +445,15 @@ fn map_compute_stage_keyed(
         promo_cbvs.push((cbv, promo_base + u32::from(cbv.reg)));
     }
 
+    // Only the standard root has room for them (and only while they are on).
+    let mut table_srvs = Vec::with_capacity(t.table_srvs.len());
+    for &view in &t.table_srvs {
+        if kind != CsCanonKind::Standard || usize::from(view.reg) >= std_table_srvs() {
+            return Err(CsCanonFallback::PromoCap);
+        }
+        table_srvs.push((view, STD_PARAM_TABLE_SRV_BASE + u32::from(view.reg)));
+    }
+
     let mut unused_cbv_params = Vec::new();
     for (idx, &used) in flat_used.iter().enumerate() {
         if !used {
@@ -457,6 +474,7 @@ fn map_compute_stage_keyed(
         user_data: (ud > 0).then_some((ud_param, ud)),
         flat_tables,
         promo_cbvs,
+        table_srvs,
         root_srvs,
         root_uavs,
         unused_cbv_params,
@@ -515,6 +533,35 @@ fn push_srv_table_slot(
             },
         },
         ShaderVisibility: D3D12_SHADER_VISIBILITY_ALL,
+    });
+}
+
+/// A table of one view for direct view `t<reg>` ([`TABLE_SRV_SPACE`]). The views and what they
+/// show may change while a list is recorded, as those the shaders take from the heap.
+pub(crate) fn push_table_srv(
+    params: &mut Vec<D3D12_ROOT_PARAMETER1>,
+    ranges: &mut Vec<Box<D3D12_DESCRIPTOR_RANGE1>>,
+    reg: u8,
+    visibility: D3D12_SHADER_VISIBILITY,
+) {
+    ranges.push(Box::new(D3D12_DESCRIPTOR_RANGE1 {
+        RangeType: D3D12_DESCRIPTOR_RANGE_TYPE_SRV,
+        NumDescriptors: 1,
+        BaseShaderRegister: u32::from(reg),
+        RegisterSpace: TABLE_SRV_SPACE,
+        Flags: D3D12_DESCRIPTOR_RANGE_FLAG_DESCRIPTORS_VOLATILE | D3D12_DESCRIPTOR_RANGE_FLAG_DATA_VOLATILE,
+        OffsetInDescriptorsFromTableStart: 0,
+    }));
+    let range: *const D3D12_DESCRIPTOR_RANGE1 = &**ranges.last().expect("just pushed");
+    params.push(D3D12_ROOT_PARAMETER1 {
+        ParameterType: D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE,
+        Anonymous: D3D12_ROOT_PARAMETER1_0 {
+            DescriptorTable: D3D12_ROOT_DESCRIPTOR_TABLE1 {
+                NumDescriptorRanges: 1,
+                pDescriptorRanges: range,
+            },
+        },
+        ShaderVisibility: visibility,
     });
 }
 
@@ -621,6 +668,11 @@ pub(crate) fn build_cs_canon_desc(
             PROMO_CBV_SPACE,
             D3D12_ROOT_DESCRIPTOR_FLAG_DATA_VOLATILE,
         );
+    }
+    if kind == CsCanonKind::Standard {
+        for reg in 0..std_table_srvs() {
+            push_table_srv(&mut params, &mut ranges, reg as u8, D3D12_SHADER_VISIBILITY_ALL);
+        }
     }
     debug_assert_eq!(root_signature_dwords(&params), kind.dword_budget());
     (params, ranges, flags)
@@ -816,6 +868,7 @@ mod tests {
             slot_views: Vec::new(),
             flat_tables: flat_slots.iter().map(|&s| (s, 16)).collect(),
             promo_cbvs,
+            table_srvs: Vec::new(),
         }
     }
 
@@ -875,6 +928,26 @@ mod tests {
                 STD_PARAM_PROMO_BASE + 7,
             ]
         );
+    }
+
+    #[test]
+    fn direct_views_end_the_standard_root_only_while_they_are_on() {
+        use larp_shader::emit::{DirectSrvs, with_direct_srvs};
+        let mut shader = make_cs(20, &[0, 1], 8, &[SLOT_TABLES, SLOT_SHIFTS, SLOT_STRIDES], &[], 0);
+        let (off, ..) = build_cs_canon_desc(CsCanonKind::Standard, RootDataStatic::Off);
+        shader.table_srvs = (0..MAX_TABLE_SRVS_COMPUTE as u8)
+            .map(|reg| TableSrv { reg, table_slot: 0, entry_idx: u16::from(reg), shape: 2 })
+            .collect();
+        assert!(map_compute_stage(&shader).is_err());
+        with_direct_srvs(DirectSrvs::ALL, || {
+            let (on, _ranges, _) = build_cs_canon_desc(CsCanonKind::Standard, RootDataStatic::Off);
+            assert_eq!(on.len(), off.len() + MAX_TABLE_SRVS_COMPUTE);
+            assert_eq!(root_signature_dwords(&on), CsCanonKind::Standard.dword_budget());
+            assert!(root_signature_dwords(&on) <= MAX_ROOT_SIGNATURE_DWORDS);
+            let mapped = map_compute_stage(&shader).unwrap();
+            assert_eq!(mapped.table_srvs.first().unwrap().1 as usize, off.len());
+            assert_eq!(mapped.table_srvs.last().unwrap().1 as usize, on.len() - 1);
+        });
     }
 
     #[test]

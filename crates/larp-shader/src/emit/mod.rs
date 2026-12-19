@@ -146,7 +146,7 @@ pub use rect::rect_list_gs;
 pub use shader::{
     FLAT_TABLE_MAX_ENTRIES, FLAT_TABLE_SPACE, MAX_FLAT_TABLES_COMPUTE, MAX_FLAT_TABLES_GRAPHICS,
     PROMO_CBV_MAX_BYTES, PROMO_CBV_SPACE, PromoCbv, TABLE_SLOT_MASK, USER_PROMO_DELTAS,
-    USER_PROMO_DELTAS_WIDE, stage_max_promo,
+    USER_PROMO_DELTAS_WIDE, stage_max_promo, MAX_TABLE_SRVS_COMPUTE, TABLE_SRV_SPACE, TableSrv,
     BYTES_IN_HEAP, CONSTANTS_IN_HEAP, CONSTANTS_REACH, MEMORY_FAULTS, MEMORY_PAGES, ROOT_CBV_SPACE, SAMPLER_SPACE, SLOT_FAULTS, SLOT_MEMORY, SHIFT_STRUCTURE, SLOT_SHIFTS, SLOT_STRIDES,
     SLOT_STRIDES_COUNT, SLOT_TABLES, USER_DATA_SPACE, USER_GROUP_BASE, USER_MEMORY_BASE, USER_QUAD_MASK, USER_ZERO,
     USER_VIEW_ADDRESS, USER_VIEW_BIAS, VIEW_CONSTANT, VIEW_INTEGER, VIEW_SIGNED, VIEW_STRIDE_BITS, heap_view_slot, set_view_heap_limit, set_view_title_limit, view_heap_limit, view_title_limit,
@@ -511,6 +511,8 @@ pub struct HostShader {
     /// Promoted constant-buffer Root CBVs (`W11-PROMO-CBV-ULDC`):
     /// bound at `b<reg>, space2`.
     pub promo_cbvs: Vec<PromoCbv>,
+    /// The views read directly (`LARP_DIRECT_SRVS`): `t<reg>` in [`TABLE_SRV_SPACE`].
+    pub table_srvs: Vec<TableSrv>,
 }
 
 impl HostShader {
@@ -668,6 +670,7 @@ pub fn quad_mask_ps(first: &[u8]) -> Result<HostShader, ShaderError> {
         lds_meetings: [0; 2],
         flat_tables: Vec::new(),
         promo_cbvs: Vec::new(),
+        table_srvs: Vec::new(),
     })
 }
 
@@ -2037,6 +2040,7 @@ fn emit_program(
         slot_views: l.slot_views,
         flat_tables: l.flat_tables,
         promo_cbvs: l.promo_cbvs,
+        table_srvs: l.table_srvs,
     };
     Ok((
         Form {
@@ -2816,6 +2820,73 @@ fn static_sampler_root_from(raw: Option<&str>) -> bool {
     !raw.is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "off" | "false" | "no"))
 }
 
+/// Which views of a compute shader are bound directly instead of through a heap slot read
+/// from the table's list (`LARP_DIRECT_SRVS`: `0`, `tex`, `raw` or `1` for both).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DirectSrvs(u8);
+
+impl DirectSrvs {
+    pub const OFF: Self = Self(0);
+    pub const TEXTURES: Self = Self(1);
+    pub const RAW: Self = Self(2);
+    pub const ALL: Self = Self(3);
+
+    fn parse(raw: Option<&str>) -> Self {
+        match raw.map(|v| v.trim().to_ascii_lowercase()).as_deref() {
+            Some("1" | "on" | "true" | "yes" | "all") => Self::ALL,
+            Some("tex") => Self::TEXTURES,
+            Some("raw") => Self::RAW,
+            _ => Self::OFF,
+        }
+    }
+
+    pub fn any(self) -> bool {
+        self.0 != 0
+    }
+
+    pub fn textures(self) -> bool {
+        self.0 & 1 != 0
+    }
+
+    /// Whether a handle with the property words `props` may be a direct view: a read-only
+    /// texture, typed buffer or raw buffer.
+    fn takes(self, props: (u32, u32)) -> bool {
+        match props.0 {
+            1 | 2 | 4 | 5 | 6 | 7 | 9 | 10 => self.textures() && matches!(props.1, 0x405 | 0x409),
+            11 => self.0 & 2 != 0 && props.1 == 0,
+            _ => false,
+        }
+    }
+
+    /// The number the cache key takes.
+    pub(crate) fn key(self) -> u64 {
+        u64::from(self.0)
+    }
+}
+
+std::thread_local! {
+    static DIRECT_SRVS_OVERRIDE: std::cell::Cell<Option<DirectSrvs>> = const { std::cell::Cell::new(None) };
+}
+
+pub fn direct_srvs() -> DirectSrvs {
+    static MODE: std::sync::OnceLock<DirectSrvs> = std::sync::OnceLock::new();
+    DIRECT_SRVS_OVERRIDE
+        .get()
+        .unwrap_or_else(|| *MODE.get_or_init(|| DirectSrvs::parse(std::env::var("LARP_DIRECT_SRVS").ok().as_deref())))
+}
+
+/// Temporarily overrides [`direct_srvs`] on the current thread.
+pub fn with_direct_srvs<R>(mode: DirectSrvs, f: impl FnOnce() -> R) -> R {
+    struct Guard(Option<DirectSrvs>);
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            DIRECT_SRVS_OVERRIDE.set(self.0);
+        }
+    }
+    let _guard = Guard(DIRECT_SRVS_OVERRIDE.replace(Some(mode)));
+    f()
+}
+
 pub fn cs_single_root_enabled() -> bool {
     W11_CS_SINGLE_ROOT_OVERRIDE
         .get()
@@ -2900,6 +2971,7 @@ mod dense_user_data_tests {
             slot_views: Vec::new(),
             flat_tables: Vec::new(),
             promo_cbvs: Vec::new(),
+            table_srvs: Vec::new(),
         }
     }
 

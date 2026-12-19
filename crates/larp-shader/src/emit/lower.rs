@@ -241,6 +241,7 @@ pub(crate) struct Lowered {
     pub root_cbvs: Vec<u8>,
     pub flat_tables: Vec<(u8, u32)>,
     pub promo_cbvs: Vec<super::PromoCbv>,
+    pub table_srvs: Vec<super::TableSrv>,
     pub root_srvs: Vec<u8>,
     pub root_uavs: Vec<u8>,
     /// See [`super::HostShader::half_views`].
@@ -865,6 +866,8 @@ struct Lower<'a> {
     samplers: Vec<[u32; 4]>,
     unlisted_sampler: bool,
     promo_plan: BTreeMap<(u8, u16), super::PromoCbv>,
+    /// See [`select_table_srvs`].
+    direct_plan: BTreeMap<(u8, u16), u8>,
     promo_deltas: Option<V>,
     promo_deltas_wide: [Option<V>; 4],
     promo_cbv_deltas: HashMap<u8, (V, V)>,
@@ -4387,6 +4390,67 @@ pub(super) fn uldc_promo_for(stage: HwStage) -> bool {
         && !(super::uldc_no_promo_gfx_enabled() && stage != HwStage::Cs)
 }
 
+/// The registers of the views a compute shader reads directly (`LARP_DIRECT_SRVS`), by table
+/// and entry: the textures and read-only buffers at fixed places of its tables, the most used
+/// first, as many as its root signature has room for. A place that is also written, or read as
+/// constants, is left out. Only a plan: [`Lower::direct_view`] takes the kind of view from the
+/// first use, and any use of another kind goes through the heap.
+fn select_table_srvs(
+    x: &Parts<'_>,
+    descriptors: &HashMap<(Site, bool), &Source>,
+    scalar: &HashMap<Site, Address>,
+    promoted: u32,
+) -> BTreeMap<(u8, u16), u8> {
+    let mode = super::direct_srvs();
+    if x.native.stage != HwStage::Cs || !mode.any() || !uldc_promo_for(x.native.stage) {
+        return BTreeMap::new();
+    }
+    let mut uses: BTreeMap<(u8, u16), u32> = BTreeMap::new();
+    let mut banned = std::collections::BTreeSet::new();
+    for (b, block) in x.p.blocks.iter().enumerate() {
+        for (i, inst) in block.insts.iter().enumerate() {
+            let Some(&src) = descriptors.get(&((b, i), false)) else {
+                continue;
+            };
+            let Some(key) = static_table_entry_of(x.native, scalar, &x.res.waterfall.loads, src) else {
+                continue;
+            };
+            let name = inst.name();
+            let writes = name.contains("store") || name.contains("atomic");
+            if writes || !used_kind_of(x.native, scalar, src).is_some_and(|u| u.kind == ResourceType::Srv) {
+                banned.insert(key);
+                continue;
+            }
+            let wanted = match &inst.fields {
+                Fields::Image { .. } => mode.textures(),
+                _ => mode.any(),
+            };
+            if wanted {
+                *uses.entry(key).or_default() += 1;
+            }
+        }
+    }
+    let mut ranked: Vec<_> = uses.into_iter().filter(|(key, _)| !banned.contains(key)).collect();
+    ranked.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    let user = x
+        .native
+        .layout
+        .iter()
+        .filter_map(|p| match p.root {
+            RootType::Constants => Some(u32::from(p.user_data) + p.sgprs),
+            RootType::Table => Some(u32::from(p.user_data) + 1),
+            _ => None,
+        })
+        .max()
+        .unwrap_or(0)
+        .next_multiple_of(4);
+    let views = x.native.layout.iter().filter(|p| p.root == RootType::Descriptor).count() as u32;
+    // The host's own words and views, the flat tables and the promoted constants.
+    let taken = user + 12 + views * 2 + super::shader::MAX_FLAT_TABLES_COMPUTE as u32 * 2 + promoted * 2;
+    let room = (60u32.saturating_sub(taken) as usize).min(super::shader::MAX_TABLE_SRVS_COMPUTE);
+    ranked.into_iter().take(room).enumerate().map(|(n, (key, _))| (key, n as u8)).collect()
+}
+
 fn select_promo_cbvs(
     x: &Parts<'_>,
     descriptors: &HashMap<(Site, bool), &Source>,
@@ -4933,6 +4997,7 @@ impl<'a> Lower<'a> {
             _ => Default::default(),
         };
         let promo_plan = select_promo_cbvs(x, &fixed.descriptors, &fixed.scalar);
+        let direct_plan = select_table_srvs(x, &fixed.descriptors, &fixed.scalar, promo_plan.len() as u32);
         let mut xs = exchanges::Exchanges::new(x.st, xwidth);
         if let Some((_, false, all_once)) = &exchange
             && !LOCAL_WAVES.get()
@@ -4970,6 +5035,7 @@ impl<'a> Lower<'a> {
             samplers: Vec::new(),
             unlisted_sampler: false,
             promo_plan,
+            direct_plan,
             promo_deltas: None,
             promo_deltas_wide: [None; 4],
             promo_cbv_deltas: HashMap::default(),
@@ -5757,6 +5823,8 @@ impl<'a> Lower<'a> {
         flat_tables.sort_unstable_by_key(|&(s, _)| s);
         let mut promo_cbvs: Vec<super::PromoCbv> = self.s.promo_cbvs.iter().map(|&(c, _)| c).collect();
         promo_cbvs.sort_unstable_by_key(|c| c.reg);
+        let mut table_srvs: Vec<super::TableSrv> = self.s.table_srvs.iter().map(|r| r.0).collect();
+        table_srvs.sort_unstable_by_key(|r| r.reg);
         let root_srvs = self.s.root_srvs.iter().map(|r| r.0).collect();
         let root_uavs = self.s.root_uavs.iter().map(|r| r.0).collect();
         let cmp_samplers = self.s.cmp_samplers;
@@ -5792,6 +5860,7 @@ impl<'a> Lower<'a> {
             root_cbvs,
             flat_tables,
             promo_cbvs,
+            table_srvs,
             root_srvs,
             root_uavs,
             half_views: std::mem::take(&mut self.half_views).into_iter().collect(),
@@ -12137,6 +12206,10 @@ impl<'a> Lower<'a> {
                 if let Some(&h) = self.handles.get(&key) {
                     return Ok(h);
                 }
+                if !sampler && let Some(h) = self.direct_view(src, props) {
+                    self.handles.insert(key, h);
+                    return Ok(h);
+                }
                 let index = self.heap_index(*load, *first, sampler)?;
                 let (index, bounded) = self.listed(src, index, sampler, props);
                 // A waterfall loop's load at the first lane's offset reads
@@ -13194,6 +13267,23 @@ impl<'a> Lower<'a> {
             }
         }
         register
+    }
+
+    /// The handle of the view `src` names as a direct one ([`select_table_srvs`]), None where
+    /// it is not planned as one or its place is already declared as another kind of view: the
+    /// handle is then made from the heap slot in the table's list, as any other.
+    fn direct_view(&mut self, src: &Source, props: (u32, u32)) -> Option<V> {
+        if self.direct_plan.is_empty() || !super::direct_srvs().takes(props) {
+            return None;
+        }
+        let place = static_table_entry_of(self.x.native, self.scalar, &self.x.res.waterfall.loads, src)?;
+        let reg = *self.direct_plan.get(&place)?;
+        let srv = super::TableSrv { reg, table_slot: place.0, entry_idx: place.1, shape: props.0 as u8 };
+        let h = self.s.table_srv_handle(srv, props)?;
+        if props.0 != 11 {
+            self.note_slot(src);
+        }
+        Some(h)
     }
 
     fn can_use_flat_table(&self, slot: u8) -> bool {

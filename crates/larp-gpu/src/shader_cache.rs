@@ -19,7 +19,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use larp_pipeline::cert::{Armed, Cert, CertError, CertLookup, FLAG_QUAD_MASK};
 use larp_pipeline::{Cache, CacheKey, Converter};
-use larp_shader::emit::{HostShader, PromoCbv, StaticSampler, UserData};
+use larp_shader::emit::{HostShader, PromoCbv, StaticSampler, TableSrv, UserData};
 use larp_shader::resource::RootIndexedView;
 use larp_shader::{HwStage, RootType};
 
@@ -695,6 +695,14 @@ fn encode(s: &HostShader) -> Vec<u8> {
         word(&mut out, offset);
         word(&mut out, kind as u32);
     }
+    // (only where there are any: a record without them is as it was before there were)
+    if !s.table_srvs.is_empty() {
+        word(&mut out, s.table_srvs.len() as u32);
+        for d in &s.table_srvs {
+            word(&mut out, u32::from_le_bytes([d.reg, d.table_slot, d.shape, 0]));
+            word(&mut out, u32::from(d.entry_idx));
+        }
+    }
     out
 }
 
@@ -824,6 +832,13 @@ fn decode(bytes: &[u8]) -> Option<HostShader> {
         }
         written_table_uavs.push(place);
     }
+    let mut table_srvs = Vec::new();
+    if !r.0.is_empty() {
+        for _ in 0..r.word()? {
+            let [reg, table_slot, shape, _] = r.word()?.to_le_bytes();
+            table_srvs.push(TableSrv { reg, table_slot, shape, entry_idx: u16::try_from(r.word()?).ok()? });
+        }
+    }
     let shader = HostShader {
         store_provenance: StoreProvenance { store_flags, accesses_resources, written_table_uavs },
         stage,
@@ -843,6 +858,7 @@ fn decode(bytes: &[u8]) -> Option<HostShader> {
         slot_views,
         flat_tables,
         promo_cbvs,
+        table_srvs,
     };
     (r.0.is_empty() && numbered_as_its_dxil(&shader)).then_some(shader)
 }
@@ -948,6 +964,7 @@ fn title_numbered(stage: HwStage) -> HostShader {
         slot_views: Vec::new(),
         flat_tables: Vec::new(),
         promo_cbvs: Vec::new(),
+        table_srvs: Vec::new(),
     }
 }
 
@@ -970,6 +987,24 @@ fn store_provenance_survives_cache_round_trip_and_vsh3_is_rejected() {
 }
 
 #[cfg(test)]
+#[cfg(test)]
+#[test]
+fn direct_views_survive_the_cache_and_leave_other_records_as_they_were() {
+    let mut shader = title_numbered(HwStage::Cs);
+    let before = encode(&shader);
+    let views = vec![
+        TableSrv { reg: 0, table_slot: 1, entry_idx: 300, shape: 11 },
+        TableSrv { reg: 1, table_slot: 0, entry_idx: 7, shape: 7 },
+    ];
+    shader.table_srvs = views.clone();
+    let after = encode(&shader);
+    assert_eq!(after[..before.len()], before[..]);
+    assert_eq!(after.len(), before.len() + 4 + 8 * views.len());
+    if let Some(read) = decode(&after) {
+        assert_eq!(read.table_srvs, views);
+    }
+}
+
 #[test]
 fn title_numbered_lookups_follow_the_stage_root_switch() {
     let ps = title_numbered(HwStage::Ps);

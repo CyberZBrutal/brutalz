@@ -1577,6 +1577,7 @@ fn settle_tables(file: &File, host: &mut HostShader) {
     // or title-place sampler numbering its)
     host.lds_meetings = [0; 2];
     host.promo_cbvs.clear();
+    host.table_srvs.clear();
     host.global_sampler_regs = false;
 }
 
@@ -1817,6 +1818,7 @@ pub fn without_translation(hash: &str, stage: &str, native: &NativeProgram) -> O
         slot_views: Vec::new(),
             flat_tables: Vec::new(),
             promo_cbvs: Vec::new(),
+            table_srvs: Vec::new(),
     };
     for p in &native.layout {
         match p.root {
@@ -2223,6 +2225,7 @@ strides
             constant_reads: Vec::new(),
             flat_tables: Vec::new(),
             promo_cbvs: Vec::new(),
+            table_srvs: Vec::new(),
         };
 
         let mut v1_host = make_host();
@@ -2603,6 +2606,7 @@ mod sparse_layout_tests {
             slot_views: Vec::new(),
             flat_tables: Vec::new(),
             promo_cbvs: Vec::new(),
+            table_srvs: Vec::new(),
         }
     }
 
@@ -2676,6 +2680,7 @@ mod flat_table_space_tests {
             slot_views: vec![(0, 4)],
             flat_tables,
             promo_cbvs: vec![PromoCbv { reg: 0, table_slot: 0, entry_idx: 2, max_bytes: 256 }],
+            table_srvs: Vec::new(),
         }
     }
 
@@ -2776,6 +2781,7 @@ mod flat_table_space_tests {
             slot_views: Vec::new(),
             flat_tables: Vec::new(),
             promo_cbvs: Vec::new(),
+            table_srvs: Vec::new(),
         };
         let file = replacement_file(
             vec![binding(2, USER_DATA_SPACE, 0, 0), binding(2, FLAT_TABLE_SPACE, 0, 0)],

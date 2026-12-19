@@ -1354,6 +1354,12 @@ fn feed_translator_toggles(c: &Container, p: &crate::NativeProgram, f: &mut Feed
         f.u64(27);
         any = true;
     }
+    if promo_active && p.stage == crate::HwStage::Cs && super::direct_srvs().any() {
+        f.u64(8);
+        f.u64(40);
+        f.u64(super::direct_srvs().key());
+        any = true;
+    }
     if super::uldc_skip_mesh_enabled() && !cs_only && (flat_active || promo_active) {
         f.u64(8);
         f.u64(26);

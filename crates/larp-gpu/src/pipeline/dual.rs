@@ -92,6 +92,7 @@ fn abi_matches(a: &larp_shader::emit::HostShader, b: &larp_shader::emit::HostSha
         && a.root_uavs == b.root_uavs
         && a.flat_tables == b.flat_tables
         && a.promo_cbvs == b.promo_cbvs
+        && a.table_srvs == b.table_srvs
         && a.root_indexed_views == b.root_indexed_views
         && a.half_views == b.half_views
         && a.slot_views == b.slot_views

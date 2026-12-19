@@ -586,6 +586,7 @@ mod tests {
             slot_views: Vec::new(),
             flat_tables: Vec::new(),
             promo_cbvs: Vec::new(),
+            table_srvs: Vec::new(),
         }
     }
 
