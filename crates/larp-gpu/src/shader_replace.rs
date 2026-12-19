@@ -2986,7 +2986,7 @@ mod flat_table_space_tests {
         )
         .expect("narrow sparse replaced PS with retained flat_tables fits MeshS23");
         assert_eq!(mapped.kind, GfxCanonKind::MeshS23);
-        assert_eq!(mapped.kind.dwords(), 28);
+        assert_eq!(mapped.kind.dwords(), 28 + crate::pipeline::gfx_canon::s23_more_dwords());
         assert_eq!(mapped.stages[1].user_data, Some((PARAM_PS_USER_DATA, 4)));
         assert_eq!(mapped.stages[1].flat_tables, vec![(0, GfxCanonKind::MeshS23.ps_flat_base())]);
 

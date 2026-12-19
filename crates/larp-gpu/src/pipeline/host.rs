@@ -2549,7 +2549,7 @@ mod tests {
     fn canonical_28_32_dw_and_bespoke_sparse_flat_table_roots_serialize_legally() {
         for (kind, expected_dw) in [(super::super::gfx_canon::GfxCanonKind::MeshS23, 28), (super::super::gfx_canon::GfxCanonKind::VertexS23, 32)] {
             let (params, _ranges) = super::super::gfx_canon::desc(kind, RootDataStatic::Off);
-            assert_eq!(root_signature_dwords(&params), expected_dw);
+            assert_eq!(root_signature_dwords(&params), expected_dw + super::super::gfx_canon::s23_more_dwords());
             let samplers = super::super::gfx_canon::shared_samplers(false);
             let desc = D3D12_VERSIONED_ROOT_SIGNATURE_DESC {
                 Version: D3D_ROOT_SIGNATURE_VERSION_1_1,

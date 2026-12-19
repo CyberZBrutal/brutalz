@@ -599,6 +599,12 @@ pub(crate) fn shared_samplers(aniso16: bool) -> Vec<D3D12_STATIC_SAMPLER_DESC> {
         .collect()
 }
 
+/// The dwords the pixel stage's further constants and direct views add to the S23 roots, as switched.
+#[cfg(test)]
+pub(crate) fn s23_more_dwords() -> u32 {
+    ps_promo_more() * ROOT_VIEW_DWORDS + ps_table_srvs() * TABLE_DWORDS
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -640,7 +646,7 @@ mod tests {
         let mapped = try_map(&[(&ms, D3D12_SHADER_VISIBILITY_MESH, false), (&ps, D3D12_SHADER_VISIBILITY_PIXEL, false)], true)
             .expect("dense stages map onto the canonical root");
         assert_eq!(mapped.kind, GfxCanonKind::MeshS23);
-        assert_eq!(mapped.kind.dwords(), 28);
+        assert_eq!(mapped.kind.dwords(), 28 + s23_more_dwords());
         assert_eq!(mapped.stages[0].user_data, Some((PARAM_UP_USER_DATA, 4)));
         assert_eq!(mapped.stages[1].user_data, Some((PARAM_PS_USER_DATA, 4)));
     }
@@ -664,7 +670,7 @@ mod tests {
         let mapped = try_map(&[(&vs, D3D12_SHADER_VISIBILITY_VERTEX, false), (&ps, D3D12_SHADER_VISIBILITY_PIXEL, false)], true)
             .expect("dense stages map onto the canonical root");
         assert_eq!(mapped.kind, GfxCanonKind::VertexS23);
-        assert_eq!(mapped.kind.dwords(), 32);
+        assert_eq!(mapped.kind.dwords(), 32 + s23_more_dwords());
         assert_eq!(mapped.stages[0].user_data, Some((PARAM_UP_USER_DATA, 8)));
     }
 
@@ -685,8 +691,10 @@ mod tests {
         ] {
             larp_shader::emit::with_e3_gfx_uldc_ps_s2_cap(cap, || {
                 let stages = [(first, visibility, false), (&ps, D3D12_SHADER_VISIBILITY_PIXEL, false)];
-                let off = desc(kind, RootDataStatic::Off).0.len() as u32;
-                assert_eq!(try_map(&stages, true), Err(GfxCanonRefusal::TableSrv));
+                let off = with_direct_srvs_ps(DirectSrvs::OFF, || {
+                    assert_eq!(try_map(&stages, true), Err(GfxCanonRefusal::TableSrv));
+                    desc(kind, RootDataStatic::Off).0.len() as u32
+                });
                 with_direct_srvs_ps(DirectSrvs::ALL, || {
                     let (params, ranges) = desc(kind, RootDataStatic::Off);
                     assert_eq!(params.len() as u32, off + MAX_TABLE_SRVS_PIXEL as u32);
@@ -733,7 +741,7 @@ mod tests {
             // SAFETY: all descriptor arrays outlive serialization.
             unsafe { D3D12SerializeVersionedRootSignature(&desc, &mut blob, None) }.expect("canonical root serializes");
             assert!(blob.is_some());
-            assert_eq!(ranges.len(), 2);
+            assert_eq!(ranges.len() as u32, 2 + ps_table_srvs());
         }
     }
 
@@ -741,8 +749,9 @@ mod tests {
     fn canonical_s23_roots_fit_the_budget_with_one_shared_sampler_array() {
         for (kind, max, unused) in [(GfxCanonKind::MeshS23, 28, 5), (GfxCanonKind::VertexS23, 32, 4)] {
             let (params, ranges) = desc(kind, RootDataStatic::Off);
-            assert_eq!(root_signature_dwords(&params), max);
-            assert_eq!(ranges.len(), 2);
+            assert_eq!(root_signature_dwords(&params), max + s23_more_dwords());
+            assert!(root_signature_dwords(&params) <= MAX_ROOT_SIGNATURE_DWORDS);
+            assert_eq!(ranges.len() as u32, 2 + ps_table_srvs());
             let samplers = shared_samplers(false);
             assert_eq!(samplers.len(), larp_shader::emit::TITLE_SAMPLERS.len());
             assert!(samplers.iter().enumerate().all(|(i, s)| s.ShaderRegister == i as u32 && s.ShaderVisibility == D3D12_SHADER_VISIBILITY_ALL));
@@ -751,7 +760,7 @@ mod tests {
                 assert_eq!(promoted[idx].MaxAnisotropy, 16);
                 assert!(samplers[idx].MaxAnisotropy < 16);
             }
-            assert_eq!(unused_cbv_params(kind, &[]).len(), unused);
+            assert_eq!(unused_cbv_params(kind, &[]).len(), unused + ps_promo_more() as usize);
         }
     }
 }
