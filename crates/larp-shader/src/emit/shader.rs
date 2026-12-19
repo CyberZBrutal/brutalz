@@ -34,6 +34,8 @@ pub const PROMO_CBV_SPACE: u32 = 2;
 pub const TABLE_SRV_SPACE: u32 = 2;
 /// The most direct views a compute shader has (one root DWORD each).
 pub const MAX_TABLE_SRVS_COMPUTE: usize = 16;
+/// The most direct views a pixel shader has (`LARP_DIRECT_SRVS_PS`).
+pub const MAX_TABLE_SRVS_PIXEL: usize = 16;
 
 /// One direct view: `t<reg>` in [`TABLE_SRV_SPACE`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

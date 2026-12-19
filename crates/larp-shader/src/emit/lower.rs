@@ -4390,7 +4390,7 @@ pub(super) fn uldc_promo_for(stage: HwStage) -> bool {
         && !(super::uldc_no_promo_gfx_enabled() && stage != HwStage::Cs)
 }
 
-/// The registers of the views a compute shader reads directly (`LARP_DIRECT_SRVS`), by table
+/// The registers of the views a compute or pixel shader reads directly (`LARP_DIRECT_SRVS`), by table
 /// and entry: the textures and read-only buffers at fixed places of its tables, the most used
 /// first, as many as its root signature has room for. A place that is also written, or read as
 /// constants, is left out. Only a plan: [`Lower::direct_view`] takes the kind of view from the
@@ -4401,8 +4401,8 @@ fn select_table_srvs(
     scalar: &HashMap<Site, Address>,
     promoted: u32,
 ) -> BTreeMap<(u8, u16), u8> {
-    let mode = super::direct_srvs();
-    if x.native.stage != HwStage::Cs || !mode.any() || !uldc_promo_for(x.native.stage) {
+    let mode = super::direct_srvs_of(x.native.stage);
+    if !mode.any() || !uldc_promo_for(x.native.stage) {
         return BTreeMap::new();
     }
     let mut uses: BTreeMap<(u8, u16), u32> = BTreeMap::new();
@@ -4447,7 +4447,12 @@ fn select_table_srvs(
     let views = x.native.layout.iter().filter(|p| p.root == RootType::Descriptor).count() as u32;
     // The host's own words and views, the flat tables and the promoted constants.
     let taken = user + 12 + views * 2 + super::shader::MAX_FLAT_TABLES_COMPUTE as u32 * 2 + promoted * 2;
-    let room = (60u32.saturating_sub(taken) as usize).min(super::shader::MAX_TABLE_SRVS_COMPUTE);
+    let room = match x.native.stage {
+        // A pixel shader shares the root with the stage before it, which takes its own words,
+        // tables and views there.
+        HwStage::Ps => (44u32.saturating_sub(taken) as usize).min(super::shader::MAX_TABLE_SRVS_PIXEL),
+        _ => (60u32.saturating_sub(taken) as usize).min(super::shader::MAX_TABLE_SRVS_COMPUTE),
+    };
     ranked.into_iter().take(room).enumerate().map(|(n, (key, _))| (key, n as u8)).collect()
 }
 
@@ -13273,7 +13278,7 @@ impl<'a> Lower<'a> {
     /// it is not planned as one or its place is already declared as another kind of view: the
     /// handle is then made from the heap slot in the table's list, as any other.
     fn direct_view(&mut self, src: &Source, props: (u32, u32)) -> Option<V> {
-        if self.direct_plan.is_empty() || !super::direct_srvs().takes(props) {
+        if self.direct_plan.is_empty() || !super::direct_srvs_of(self.x.native.stage).takes(props) {
             return None;
         }
         let place = static_table_entry_of(self.x.native, self.scalar, &self.x.res.waterfall.loads, src)?;

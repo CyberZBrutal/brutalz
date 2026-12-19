@@ -888,6 +888,17 @@ impl RootBudgetRetry {
         let mut pixel_flat = false;
         let mut non_pixel_flat = false;
         for p in params {
+            if p.ParameterType == D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE {
+                // The direct views go with the promoted constants (`lower::uldc_promo_for`).
+                // SAFETY: a table's parameter uses the DescriptorTable member, whose ranges the
+                // caller keeps with the parameters.
+                let table = unsafe { p.Anonymous.DescriptorTable };
+                if table.NumDescriptorRanges == 1
+                    && unsafe { &*table.pDescriptorRanges }.RegisterSpace == larp_shader::emit::TABLE_SRV_SPACE
+                {
+                    any_promo = true;
+                }
+            }
             if p.ParameterType == D3D12_ROOT_PARAMETER_TYPE_CBV {
                 // SAFETY: A root CBV uses the Descriptor member.
                 let space = unsafe { p.Anonymous.Descriptor.RegisterSpace };
@@ -1147,7 +1158,7 @@ impl HostPipeline {
                             promo_window: t.user_data.iter().any(|u| {
                                 u.root == larp_shader::native::RootType::Other(larp_shader::emit::USER_PROMO_DELTAS_WIDE)
                             }),
-                            table_srvs: Vec::new(),
+                            table_srvs: mapped.table_srvs,
                             canon_unused_cbvs: mapped.unused_cbv_params,
                             root_srvs: mapped.root_srvs,
                             root_uavs: Vec::new(),

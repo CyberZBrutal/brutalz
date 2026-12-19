@@ -146,7 +146,7 @@ pub use rect::rect_list_gs;
 pub use shader::{
     FLAT_TABLE_MAX_ENTRIES, FLAT_TABLE_SPACE, MAX_FLAT_TABLES_COMPUTE, MAX_FLAT_TABLES_GRAPHICS,
     PROMO_CBV_MAX_BYTES, PROMO_CBV_SPACE, PromoCbv, TABLE_SLOT_MASK, USER_PROMO_DELTAS,
-    USER_PROMO_DELTAS_WIDE, stage_max_promo, MAX_TABLE_SRVS_COMPUTE, TABLE_SRV_SPACE, TableSrv,
+    USER_PROMO_DELTAS_WIDE, stage_max_promo, MAX_TABLE_SRVS_COMPUTE, MAX_TABLE_SRVS_PIXEL, TABLE_SRV_SPACE, TableSrv,
     BYTES_IN_HEAP, CONSTANTS_IN_HEAP, CONSTANTS_REACH, MEMORY_FAULTS, MEMORY_PAGES, ROOT_CBV_SPACE, SAMPLER_SPACE, SLOT_FAULTS, SLOT_MEMORY, SHIFT_STRUCTURE, SLOT_SHIFTS, SLOT_STRIDES,
     SLOT_STRIDES_COUNT, SLOT_TABLES, USER_DATA_SPACE, USER_GROUP_BASE, USER_MEMORY_BASE, USER_QUAD_MASK, USER_ZERO,
     USER_VIEW_ADDRESS, USER_VIEW_BIAS, VIEW_CONSTANT, VIEW_INTEGER, VIEW_SIGNED, VIEW_STRIDE_BITS, heap_view_slot, set_view_heap_limit, set_view_title_limit, view_heap_limit, view_title_limit,
@@ -2885,6 +2885,40 @@ pub fn with_direct_srvs<R>(mode: DirectSrvs, f: impl FnOnce() -> R) -> R {
     }
     let _guard = Guard(DIRECT_SRVS_OVERRIDE.replace(Some(mode)));
     f()
+}
+
+std::thread_local! {
+    static DIRECT_SRVS_PS_OVERRIDE: std::cell::Cell<Option<DirectSrvs>> = const { std::cell::Cell::new(None) };
+}
+
+/// The same for pixel shaders (`LARP_DIRECT_SRVS_PS`), a switch of its own: their views are
+/// set per draw, so what it costs the CPU is another matter than for dispatches.
+pub fn direct_srvs_ps() -> DirectSrvs {
+    static MODE: std::sync::OnceLock<DirectSrvs> = std::sync::OnceLock::new();
+    DIRECT_SRVS_PS_OVERRIDE
+        .get()
+        .unwrap_or_else(|| *MODE.get_or_init(|| DirectSrvs::parse(std::env::var("LARP_DIRECT_SRVS_PS").ok().as_deref())))
+}
+
+/// Temporarily overrides [`direct_srvs_ps`] on the current thread.
+pub fn with_direct_srvs_ps<R>(mode: DirectSrvs, f: impl FnOnce() -> R) -> R {
+    struct Guard(Option<DirectSrvs>);
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            DIRECT_SRVS_PS_OVERRIDE.set(self.0);
+        }
+    }
+    let _guard = Guard(DIRECT_SRVS_PS_OVERRIDE.replace(Some(mode)));
+    f()
+}
+
+/// What a shader of `stage` reads directly: nothing but in compute and pixel shaders.
+pub(crate) fn direct_srvs_of(stage: HwStage) -> DirectSrvs {
+    match stage {
+        HwStage::Cs => direct_srvs(),
+        HwStage::Ps => direct_srvs_ps(),
+        _ => DirectSrvs::OFF,
+    }
 }
 
 pub fn cs_single_root_enabled() -> bool {
