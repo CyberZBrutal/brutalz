@@ -169,6 +169,9 @@ struct File {
     /// (`v1_table_abi.txt`), preserving `half_views`/`half_accesses`/`slot_views` instead of
     /// forcing `EVERY_ENTRY`.
     v1_table_abi: bool,
+    /// The promoted constants its `.promo` file says it was written for. They are kept for it, and
+    /// its tables' words are the translation's (`packed_shifts`, `v1_table_abi`).
+    promo: Option<Promo>,
     /// Its `.interface` file, for a program that does not translate.
     interface: Option<Interface>,
     /// Same program and interface compiled for the 2M-slot descriptor heap.
@@ -178,6 +181,79 @@ struct File {
     /// Same program compiled at shader model 6.10 (`6_10` in the folder),
     /// used where the host device runs that model ([`code`]).
     at_6_10: Option<Box<File>>,
+}
+
+/// What a `.promo` file declares: the translation's promoted constants as the replacement's code
+/// has them written in. A translation made with others (another choice of buffers, none for want
+/// of room in the root) does not take the replacement ([`promo_matches`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Promo {
+    /// The user-data dword of each pair of row deltas (`USER_PROMO_DELTAS_WIDE`).
+    deltas: Vec<u32>,
+    /// `(register, table, entry)`.
+    cbvs: Vec<(u8, u8, u16)>,
+    /// The views its code reads directly, at `t<register>` of `TABLE_SRV_SPACE`, as the
+    /// translation's own under `LARP_DIRECT_SRVS`.
+    views: Vec<larp_shader::emit::TableSrv>,
+}
+
+/// The most direct views a replacement names: with the most promoted constants and user data of a
+/// compute shader, what 64 root DWORDs leave.
+const MAX_VIEWS: usize = 30;
+
+/// A `.promo` file: `deltas <dword>...`, then `<register> <table> <entry>` lines and
+/// `view <register> <table> <entry> <DXIL resource kind>` lines; `#` a comment.
+fn promo(text: &str) -> Result<Promo, String> {
+    let mut out = Promo { deltas: Vec::new(), cbvs: Vec::new(), views: Vec::new() };
+    for line in text.lines().map(|l| l.split('#').next().unwrap_or_default().trim()).filter(|l| !l.is_empty()) {
+        let bad = || format!("`{line}` is neither `deltas <dword>...` nor `<register> <table> <entry>`");
+        if let Some(rest) = line.strip_prefix("deltas ") {
+            if !out.deltas.is_empty() {
+                return Err("two `deltas` lines".to_owned());
+            }
+            out.deltas = rest.split_whitespace().map(|w| w.parse().map_err(|_| bad())).collect::<Result<_, _>>()?;
+            continue;
+        }
+        let words: Vec<&str> = line.split_whitespace().collect();
+        if let ["view", reg, table, entry, shape] = words[..] {
+            out.views.push(larp_shader::emit::TableSrv {
+                reg: reg.parse().map_err(|_| bad())?,
+                table_slot: table.parse().map_err(|_| bad())?,
+                entry_idx: entry.parse().map_err(|_| bad())?,
+                shape: shape.parse().map_err(|_| bad())?,
+            });
+            continue;
+        }
+        let [reg, table, entry] = words[..] else { return Err(bad()) };
+        out.cbvs.push((
+            reg.parse().map_err(|_| bad())?,
+            table.parse().map_err(|_| bad())?,
+            entry.parse().map_err(|_| bad())?,
+        ));
+    }
+    if out.cbvs.is_empty() || out.deltas.len() != out.cbvs.len().div_ceil(2) {
+        return Err(format!("{} constant buffers and {} words of deltas, two to a word", out.cbvs.len(), out.deltas.len()));
+    }
+    if out.views.len() > MAX_VIEWS {
+        return Err(format!("{} direct views, at most {MAX_VIEWS}", out.views.len()));
+    }
+    Ok(out)
+}
+
+/// Whether `host` has the promoted constants of `promo`, their deltas where its code reads them, and
+/// the places of its direct views in its tables' lists.
+fn promo_matches(promo: &Promo, host: &HostShader) -> bool {
+    let delta = RootType::Other(larp_shader::emit::USER_PROMO_DELTAS_WIDE);
+    host.promo_cbvs.len() == promo.cbvs.len()
+        && promo.cbvs.iter().all(|&(reg, table, entry)| {
+            host.promo_cbvs.iter().any(|c| (c.reg, c.table_slot, c.entry_idx) == (reg, table, entry))
+        })
+        && promo.deltas.iter().zip(0u32..).all(|(&index, pair)| {
+            host.user_data.iter().any(|u| u.root == delta && u.dword == pair && u.index == index)
+        })
+        && promo.views.iter().all(|v| {
+            host.flat_tables.iter().any(|&(slot, entries)| slot == v.table_slot && u32::from(v.entry_idx) < entries)
+        })
 }
 
 /// The usable files of the folder, or why the folder was not read.
@@ -383,6 +459,9 @@ fn file_identity(hash: &mut blake3::Hasher, file: Option<&File>) {
         u8::from(file.quad_fallback),
         u8::from(file.v1_table_abi),
     ]);
+    if let Some(promo) = &file.promo {
+        hash.update(format!("{promo:?}").as_bytes());
+    }
     hash.update(&(file.bytes.len() as u64).to_le_bytes());
     hash.update(&file.bytes);
     for variant in [&file.wide, &file.od, &file.at_6_10] {
@@ -562,6 +641,8 @@ fn read_with_effects(
         paths.into_iter().partition(|p| p.extension().is_some_and(|e| e == "views"));
     let (interfaces, paths): (Vec<PathBuf>, Vec<PathBuf>) =
         paths.into_iter().partition(|p| p.extension().is_some_and(|e| e == "interface"));
+    let (promos, paths): (Vec<PathBuf>, Vec<PathBuf>) =
+        paths.into_iter().partition(|p| p.extension().is_some_and(|e| e == "promo"));
     let (lists, paths): (Vec<PathBuf>, Vec<PathBuf>) =
         paths.into_iter().partition(|p| is_hash_list(p));
     // Plain replacements sort first. With HDR tone mapping off, only the
@@ -661,6 +742,26 @@ fn read_with_effects(
     mark_quad_fallback(&mut files, &quad_listed);
     let v1_listed = listed_in(V1_TABLE_ABI_LIST);
     mark_v1_table_abi(&mut files, &v1_listed);
+    for path in promos {
+        let name = path.file_name().and_then(|n| n.to_str()).unwrap_or_default();
+        let read = key(name, ".promo")
+            .ok_or_else(|| "not named <16 lower-case hex digits>.<vertex|pixel|compute|mesh>.promo".to_owned())
+            .and_then(|(hash, stage, _)| {
+                let file = files
+                    .get_mut(&(hash, stage))
+                    .filter(|f| plain(f))
+                    .ok_or("promoted constants with no usable plain .dxil of their name beside them")?;
+                // (without them its code is refused by name: `declared`)
+                file.promo = Some(promo(&std::fs::read_to_string(&path).map_err(|e| format!("unreadable: {e}"))?)?);
+                file.packed_shifts = true;
+                file.v1_table_abi = true;
+                Ok(())
+            });
+        if let Err(why) = read {
+            refused += 1;
+            tracing::warn!(file = %path.display(), "shader replacement refused: {why}; the translation is used");
+        }
+    }
     attach_variants(dir, &mut files, &mut refused);
     tracing::info!(
         folder = %dir.display(),
@@ -788,6 +889,7 @@ fn load_variant(path: &Path, base: &File, label: &str, refused: &mut u64) -> Opt
             variant.packed_shifts = base.packed_shifts;
             variant.quad_fallback = base.quad_fallback;
             variant.v1_table_abi = base.v1_table_abi;
+            variant.promo.clone_from(&base.promo);
             Some(variant)
         }
         Err(why) => {
@@ -1087,6 +1189,7 @@ fn load(path: &Path) -> Result<((String, &'static str), File), String> {
         packed_shifts: false,
         quad_fallback: false,
         v1_table_abi: false,
+        promo: None,
         interface: None,
         wide: None,
         od: None,
@@ -1180,6 +1283,11 @@ fn declared(host: &HostShader, b: &Binding, register: u32) -> bool {
                 || root(&host.root_cbvs)
                 || (b.space == larp_shader::emit::FLAT_TABLE_SPACE
                     && host.flat_tables.iter().any(|&(slot, _)| u32::from(slot) == register))
+                || (b.space == larp_shader::emit::PROMO_CBV_SPACE
+                    && host.promo_cbvs.iter().any(|c| u32::from(c.reg) == register))
+        }
+        3..=5 if b.space == larp_shader::emit::TABLE_SRV_SPACE => {
+            !b.structure && host.table_srvs.iter().any(|v| u32::from(v.reg) == register)
         }
         4 => root(&host.root_srvs) && u8::try_from(register).is_ok_and(is_rtas_slot) == b.structure,
         7 => root(&host.root_uavs),
@@ -1576,8 +1684,10 @@ fn settle_tables(file: &File, host: &mut HostShader) {
     // (nor are the translation's meetings, unbound `space3` flat-table CBVs, `space2` promo CBVs,
     // or title-place sampler numbering its)
     host.lds_meetings = [0; 2];
-    host.promo_cbvs.clear();
-    host.table_srvs.clear();
+    if file.promo.is_none() {
+        host.promo_cbvs.clear();
+        host.table_srvs.clear();
+    }
     host.global_sampler_regs = false;
 }
 
@@ -1690,6 +1800,26 @@ fn apply_file<'a>(hash: &str, stage: &str, host: &mut HostShader, file: &'a File
         })
     {
         with.root_srvs.push(SLOT_SHIFTS);
+    }
+    // Its constants are the translation's promoted ones only if it says which it was written for.
+    match &code.promo {
+        None => {
+            with.promo_cbvs.clear();
+            with.table_srvs.clear();
+        }
+        Some(promo) if promo_matches(promo, &with) => with.table_srvs.clone_from(&promo.views),
+        Some(promo) => {
+            REFUSED.fetch_add(1, Relaxed);
+            tracing::warn!(
+                hash,
+                stage,
+                file = %code.path.display(),
+                "shader replacement refused: it was written for {promo:?}, and the translation has {:?}; the \
+                 translation is used",
+                with.promo_cbvs
+            );
+            return None;
+        }
     }
     let undeclared = undeclared_binding(&with, &code.bindings);
     if let Some(b) = undeclared {
@@ -1908,6 +2038,11 @@ pub(crate) fn has_active_replacement(hash: &str, stage: &str) -> bool {
     !skipped_by_env(hash) && entry(hash, stage).is_some()
 }
 
+/// Whether the replacement in use says which promoted constants it was written for (`.promo`).
+pub(crate) fn takes_promoted_constants(hash: &str, stage: &str) -> bool {
+    entry(hash, stage).is_some_and(|f| code(f).promo.is_some())
+}
+
 /// Whether the replacement in use for program `hash` picks structures from
 /// the view heap (its `.views` file's `heap` line).
 pub fn heap_structures(hash: &str) -> bool {
@@ -2085,6 +2220,7 @@ mod manifest_abi_tests {
             packed_shifts,
             quad_fallback,
             v1_table_abi,
+            promo: None,
             interface: None,
             wide: None,
             od: None,
@@ -2650,6 +2786,7 @@ mod flat_table_space_tests {
             packed_shifts: false,
             quad_fallback: false,
             v1_table_abi,
+            promo: None,
             interface: None,
             wide: None,
             od: None,
@@ -2682,6 +2819,54 @@ mod flat_table_space_tests {
             promo_cbvs: vec![PromoCbv { reg: 0, table_slot: 0, entry_idx: 2, max_bytes: 256 }],
             table_srvs: Vec::new(),
         }
+    }
+
+    #[test]
+    fn promoted_constants_are_kept_only_for_a_replacement_written_for_them() {
+        use larp_shader::emit::{PROMO_CBV_SPACE, USER_PROMO_DELTAS_WIDE};
+        assert!(promo("deltas 7\n0 0 2\n1 0 3\n2 0 4").is_err(), "a word of deltas short");
+        assert!(promo("0 0").is_err() && promo("").is_err() && promo("deltas x\n0 0 2").is_err());
+        let written = promo("# a comment\ndeltas 7\n0 0 2\n").unwrap();
+        assert_eq!(written, Promo { deltas: vec![7], cbvs: vec![(0, 0, 2)], views: Vec::new() });
+
+        let mut host = pixel_with_flat_tables(&[(0, 1, 1)], vec![(0, 8)], Vec::new());
+        let reads = binding(2, PROMO_CBV_SPACE, 0, 0);
+        assert!(undeclared_binding(&host, std::slice::from_ref(&reads)).is_none());
+        assert!(undeclared_binding(&host, &[binding(2, PROMO_CBV_SPACE, 1, 1)]).is_some());
+        assert!(!promo_matches(&written, &host), "no word of deltas");
+        host.user_data.push(UserData {
+            index: 7,
+            slot: 0,
+            root: RootType::Other(USER_PROMO_DELTAS_WIDE),
+            dword: 0,
+            sparse: 7,
+        });
+        assert!(promo_matches(&written, &host));
+        for other in ["deltas 8\n0 0 2", "deltas 7\n0 0 3", "deltas 7\n0 1 2", "deltas 7\n0 0 2\n1 0 3"] {
+            assert!(!promo_matches(&promo(other).unwrap(), &host), "{other}");
+        }
+
+        let mut file = replacement_file(vec![reads, binding(2, FLAT_TABLE_SPACE, 0, 0)], true);
+        file.promo = Some(written);
+        let (mut kept, slots) = (host.clone(), host.slot_views.clone());
+        assert!(apply_file("0123456789abcdef", "compute", &mut kept, &file).is_some());
+        assert_eq!((&kept.promo_cbvs, &kept.flat_tables, &kept.slot_views), (&host.promo_cbvs, &host.flat_tables, &slots));
+
+        // Its direct views are declared for it, at places the tables' lists have.
+        let mut viewed = replacement_file(vec![binding(3, larp_shader::emit::TABLE_SRV_SPACE, 4, 4)], true);
+        viewed.promo = Some(promo("deltas 7\n0 0 2\nview 4 0 7 2").unwrap());
+        let mut direct = host.clone();
+        assert!(apply_file("0123456789abcdef", "compute", &mut direct, &viewed).is_some());
+        assert_eq!(direct.table_srvs, viewed.promo.as_ref().unwrap().views);
+        viewed.promo = Some(promo("deltas 7\n0 0 2\nview 4 0 8 2").unwrap());
+        assert!(apply_file("0123456789abcdef", "compute", &mut host.clone(), &viewed).is_none(), "past the list");
+        viewed.promo = Some(promo("deltas 7\n0 0 2\nview 5 0 7 2").unwrap());
+        assert!(apply_file("0123456789abcdef", "compute", &mut host.clone(), &viewed).is_none(), "another register");
+
+        file.promo = Some(promo("deltas 7\n0 0 3").unwrap());
+        assert!(apply_file("0123456789abcdef", "compute", &mut host.clone(), &file).is_none(), "another buffer");
+        file.promo = None;
+        assert!(apply_file("0123456789abcdef", "compute", &mut host.clone(), &file).is_none(), "undeclared");
     }
 
     #[test]

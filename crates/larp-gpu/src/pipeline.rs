@@ -492,10 +492,12 @@ impl Shader {
                 let _ = cs_canon::cs_bank0();
                 let zone = larp_tracy::zone!("shader translation", "{} {}", self.stage, self.hash);
                 let active = crate::shader_replace::has_active_replacement(&self.hash, self.stage);
+                // Code written for the promoted constants takes the translation that has them.
+                let promoted = active && crate::shader_replace::takes_promoted_constants(&self.hash, self.stage);
                 let save = std::env::var_os("LARP_SHADER_SAVE");
                 let mut done = if active && save.is_none() && let Some(t) = self.direct_replacement() {
                     Ok(t)
-                } else if active {
+                } else if active && !promoted {
                     larp_shader::emit::with_cs_bank0(larp_shader::emit::CsBank0::default(), || {
                         larp_shader::emit::with_uldc_cs_s3_only(false, || larp_shader::emit::with_uldc_cs_s2_only(false, || {
                             larp_shader::emit::with_flat_table_uldc(false, || larp_shader::emit::with_promo_cbv_uldc(false, || larp_shader::emit::with_cs_single_root(false, || translate_with_overrides(&self.container, false))))
