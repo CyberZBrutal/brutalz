@@ -2,6 +2,17 @@
 
 Base: larp-more-better v0.6.3 (`af6892c`, engine `e605cbd`), unchanged apart from what is listed here.
 
+## brutalz-0.7 (2026-12-19)
+- brutalz-0.7-test2 as it was tested, now the stable release: the DLSS 5 switch fix and the 21 VODKA shaders (both
+  described below). Same `bin\larp.exe` and `larp-launcher.exe`.
+- Measured against brutalz-0.6 with VIrage (RTX 4090, i9-14900K, native 4K, no frame generation, DLSS 5 off), fps /
+  1% low: daytime road flight, two runs each, 40.0 / 36.6 -> 40.7 / 37.2; an 8 km flight that switches between noon and
+  night, two runs each, 40.4 / 33.3 -> 41.0 / 33.6. Latency is the same (39 and 41 ms). Photos taken at the same
+  moments of the flight show no defect.
+- Tried and left out, because they did not hold up: 4 direct constant buffers in pixel shaders
+  (`LARP_GFX_ULDC_PS_S2_CAP=4`: +2% at native 4K, nothing at DLSS Balanced, -2% where the processor is the limit) and
+  `LARP_CORES=tiers` on Intel hybrid processors (+6% on one native 4K route, -25% where the processor is the limit).
+
 ## brutalz-0.7-test2 (2026-12-18, branch shaders-vodka, pre-release)
 - Fixed: **switching DLSS 5 on did nothing** in a new folder (since 0.2, when `larp-launcher.exe` came in).
   - `larp-launcher.exe` offered "DLSS neural rendering" (`dlss_nr` in options.ini), an option larp-more-better left
