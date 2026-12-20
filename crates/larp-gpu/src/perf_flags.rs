@@ -147,6 +147,22 @@ pub(crate) fn opt_release_held() -> bool {
     )
 }
 
+/// Whether the host memory of a copy that nobody holds any more, and the
+/// plain host objects a finished submission lets go, are given back by the
+/// reaper and not by the thread that let them go. The kernel takes 1 to 12 ms
+/// to free a large one, and that thread may be a recording thread inside the
+/// heap pass, with the others waiting for it, or the one that tells the title
+/// what the card finished.
+pub(crate) fn reap_memory() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    env_bool_default_on(&ON, "LARP_REAP_MEMORY", "host memory given back by the reaper")
+}
+
+pub(crate) fn small_texture_bytes() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    env_bool_default_on(&ON, "LARP_SMALL_TEXTURE_BYTES", "small loaded textures read back from kept bytes")
+}
+
 pub(crate) fn host_bounded_reap() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     env_bool_default_on(&ON, "LARP_HOST_BOUNDED_REAP", "bounded completion reaping")

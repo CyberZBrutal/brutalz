@@ -1870,6 +1870,13 @@ impl Drop for Shadow {
     fn drop(&mut self) {
         if let Some(slab) = self.slab.take() {
             crate::copyslab::give_back(slab);
+        } else if self.direct_slab.is_none() && !self.pieces && crate::perf_flags::reap_memory() {
+            // Memory of its own: the last references go on the reaper.
+            let card = self
+                .card
+                .as_mut()
+                .map(|c| (c.staging.clone(), c.before.get_mut().unwrap_or_else(|e| e.into_inner()).take()));
+            crate::host::reap_now(0, (self.buffer.clone(), card, self.lines.take()));
         }
         // Never counted (`Shadow::pieces`).
         if self.pieces {

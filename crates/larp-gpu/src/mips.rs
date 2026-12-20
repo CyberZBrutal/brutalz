@@ -2718,7 +2718,7 @@ mod compaction_tests {
     fn a_relocated_loaded_handle_reads_its_old_texture_until_the_copy_is_sent() {
         let old = Hosted::for_test(1);
         let new = Hosted::for_test(2);
-        let mut l = Loading { field: false, told: false, objects: 0, row_prefix: None, unsent: None, sent: true, relocated_from: None };
+        let mut l = Loading { field: false, told: false, objects: 0, row_prefix: None, small: None, unsent: None, sent: true, relocated_from: None };
         assert!(Arc::ptr_eq(&l.card_source(&old).unwrap(), &old));
         l.relocating(old.clone());
         assert!(Arc::ptr_eq(&l.card_source(&new).unwrap(), &old), "queued relocation");
@@ -2950,6 +2950,9 @@ struct Loading {
     /// Original bytes, including tile padding that no GPU readback can supply.
     /// Discarded when a resource object can start changing the texture.
     row_prefix: Option<Arc<[u8]>>,
+    /// A small texture's bytes as placed ([`small_bytes`]), for
+    /// [`level_image`]: discarded with `row_prefix`.
+    small: Option<Arc<[u8]>>,
     /// Its upload while the drain has not sent it ([`sent`]): where
     /// [`level_image`] reads its levels; and whether the drain has sent its
     /// upload and exchange (its texture is in its resting state from then).
@@ -3016,6 +3019,7 @@ pub fn hand_out_loaded(l: &Loaded) -> u64 {
     };
     let prefix_len = l.row_prefix_len.min(bytes.len());
     let row_prefix = (prefix_len != 0).then(|| Arc::from(&bytes[..prefix_len]));
+    let small = shape.as_deref().and_then(|shape| small_bytes(shape.layout(), bytes));
     let range = Range {
         kind: Kind::Whole,
         texinfo: l.texture,
@@ -3039,7 +3043,7 @@ pub fn hand_out_loaded(l: &Loaded) -> u64 {
         next_change: 0,
         cpu_slices: BTreeMap::new(),
         cpu_image: None,
-        loaded: Some(Box::new(Loading { field: false, told: false, objects: 0, row_prefix, unsent: None, sent: false, relocated_from: None })),
+        loaded: Some(Box::new(Loading { field: false, told: false, objects: 0, row_prefix, small, unsent: None, sent: false, relocated_from: None })),
     };
     let mut ops = Vec::new();
     match (&shape, &hosted) {
@@ -3217,6 +3221,7 @@ pub(crate) fn object_asked(handle: u64, words: &[u32; 14], layout: u32) -> AtHan
                     && let Some(l) = r.loaded.as_mut()
                 {
                     l.row_prefix = None;
+                    l.small = None;
                 }
             });
             add(OBJECTS_MADE, 1);
@@ -3349,9 +3354,42 @@ pub(crate) fn sent(handles: &[u64]) {
     drop(released);
 }
 
+/// The most bytes of a loaded texture kept for its readers ([`small_bytes`]).
+const SMALL_BYTES: usize = 64 << 10;
+
+/// The placed bytes of a loaded texture its title may read back while it
+/// plays: the small ones with one level and no blocks (ramps and tables). A
+/// copy here costs a few KB, a read back of one from the card
+/// (`Host::read_now`) waits behind all it was sent: 8 to 14 ms, on a thread
+/// that records the frame.
+fn small_bytes(layout: &larp_formats::texture::Layout, bytes: &[u8]) -> Option<Arc<[u8]>> {
+    let whole = layout.size as usize;
+    let d = &layout.desc;
+    let keep = d.mips == 1 && d.block == 1 && d.samples == 1 && whole != 0 && whole <= SMALL_BYTES && bytes.len() >= whole;
+    (keep && crate::perf_flags::small_texture_bytes()).then(|| Arc::from(&bytes[..whole]))
+}
+
+/// Level 0 of `bytes` ([`small_bytes`]) in tight rows, slices in order; none
+/// where the texture's rows are not the layout's (`rows` of `row_bytes`).
+fn small_image(layout: &larp_formats::texture::Layout, bytes: &[u8], rows: u32, row_bytes: u32, depth: u32) -> Option<Vec<u8>> {
+    let d = &layout.desc;
+    if row_bytes != d.width.checked_mul(d.element_bytes)? || rows != d.height {
+        return None;
+    }
+    let slice_bytes = row_bytes as usize * rows as usize;
+    let mut out = vec![0; slice_bytes * depth as usize];
+    let slices = if d.dimension == larp_formats::texture::Dimension::Tex3d { 1 } else { depth };
+    for slice in 0..slices {
+        let to = &mut out[slice as usize * slice_bytes..];
+        layout.detile(bytes, 0, slice, to, row_bytes as usize, slice_bytes).ok()?;
+    }
+    Some(out)
+}
+
 /// A reader's plain image of title level `level` of loaded handle
 /// `handle`'s texture: tight rows (of blocks), slices in order. From its
-/// upload memory while the drain has not sent its upload; else copied on
+/// upload memory while the drain has not sent its upload; from its own bytes
+/// if it is small ([`small_bytes`]); else copied on
 /// the card into a read-back buffer by a list of the layer's own on the
 /// graphics queue, behind the upload, with a fence of its own, which this
 /// thread waits for (`Host::read_now`). The texture is in its resting
@@ -3362,6 +3400,7 @@ pub fn level_image(handle: u64, level: u32) -> Option<CpuImage> {
     let _zone = larp_tracy::zone!("mips: a loaded level's image");
     enum Got {
         Upload(Arc<crate::host::PooledUpload>, *const u8, Plan),
+        Small(Vec<u8>, Plan),
         Card(Arc<Hosted>, Plan),
     }
     let got = with_mips(|m| {
@@ -3402,7 +3441,13 @@ pub fn level_image(handle: u64, level: u32) -> Option<CpuImage> {
                 }
                 Some(Got::Upload(u.buffer.clone(), u.base, plan))
             }
-            None if l.sent => Some(Got::Card(hosted, plan)),
+            None if l.sent => {
+                let small = l.small.as_ref().filter(|_| level == 0);
+                match small.and_then(|b| small_image(shape.layout(), b, plan.rows, plan.row_bytes, plan.depth)) {
+                    Some(bytes) => Some(Got::Small(bytes, plan)),
+                    None => Some(Got::Card(hosted, plan)),
+                }
+            }
             None => {
                 premise(NOT_READ, || format!("level {level} of loaded handle {handle:#x} asked for: it had no upload memory"));
                 None
@@ -3417,6 +3462,10 @@ pub fn level_image(handle: u64, level: u32) -> Option<CpuImage> {
             let bytes = unsafe { tight(base, &plan.parts, plan.rows, plan.row_bytes) };
             drop(buffer);
             add(IMAGES_UPLOAD, 1);
+            return Some(plan.image(bytes));
+        }
+        Got::Small(bytes, plan) => {
+            add(IMAGES_SMALL, 1);
             return Some(plan.image(bytes));
         }
         Got::Card(hosted, plan) => (hosted, plan),
@@ -3591,6 +3640,35 @@ unsafe fn tight(base: *const u8, parts: &[(u32, D3D12_PLACED_SUBRESOURCE_FOOTPRI
 #[cfg(test)]
 mod upload_image_tests {
     use super::*;
+
+    /// A small tiled texture's kept bytes give the rows its upload would.
+    #[test]
+    fn small_image_detiles_the_kept_bytes() {
+        use larp_formats::texture::{Desc, Dimension, Layout, Swizzle};
+        let desc = Desc {
+            dimension: Dimension::Tex2d,
+            width: 32,
+            height: 8,
+            depth: 1,
+            mips: 1,
+            element_bytes: 4,
+            block: 1,
+            samples: 1,
+            swizzle: Swizzle(5),
+        };
+        let layout = Layout::new(&desc).unwrap();
+        let rows: Vec<u8> = (0..32 * 8 * 4u32).map(|i| (i % 251) as u8).collect();
+        let mut tiled = vec![0; layout.size as usize];
+        layout.tile(&mut tiled, 0, 0, &rows, 32 * 4, rows.len()).unwrap();
+
+        let kept = small_bytes(&layout, &tiled).unwrap();
+        assert_eq!(small_image(&layout, &kept, 8, 32 * 4, 1).unwrap(), rows);
+        // Rows that are not the layout's: the card is read.
+        assert!(small_image(&layout, &kept, 8, 32 * 8, 1).is_none());
+        // More than one level, or bytes short of the texture: not kept.
+        assert!(small_bytes(&Layout::new(&Desc { mips: 2, ..desc }).unwrap(), &tiled).is_none());
+        assert!(small_bytes(&layout, &tiled[1..]).is_none());
+    }
 
     #[test]
     fn unsent_image_uses_upload_footprints_in_level_order() {
@@ -3794,7 +3872,8 @@ const NOT_INDEXED: usize = 40;
 const CHECK_COMPARED: usize = 41;
 const CHECK_DIFFERENT: usize = 42;
 const CHECK_UNCOMPARED: usize = 43;
-const COUNTS: usize = 44;
+const IMAGES_SMALL: usize = 44;
+const COUNTS: usize = 45;
 
 static FRAME: [AtomicU64; COUNTS] = [const { AtomicU64::new(0) }; COUNTS];
 
@@ -3848,13 +3927,14 @@ pub(crate) fn line(frames: f64) {
             );
             let images = c[IMAGES_CARD].max(f64::MIN_POSITIVE);
             tracing::debug!(
-                "loaded handles per frame: handed out {:.2}, released {:.2} ({:.2} named by nothing when made); detiled at the place {:.2} MB; resource objects made at a handle {:.2}; level images from upload memory {:.2}, read back from the card {:.2} (waited {:.3} ms each); pages given up {:.3} MB (discarded {:.3}, reset {:.3}); texture bytes on shared pages {:.3} MB; textures outside the arena {:.2} ({:.3} MB); noted textures not taken (released, or outside the place's chunks) {:.2}",
+                "loaded handles per frame: handed out {:.2}, released {:.2} ({:.2} named by nothing when made); detiled at the place {:.2} MB; resource objects made at a handle {:.2}; level images from upload memory {:.2}, from kept bytes {:.2}, read back from the card {:.2} (waited {:.3} ms each); pages given up {:.3} MB (discarded {:.3}, reset {:.3}); texture bytes on shared pages {:.3} MB; textures outside the arena {:.2} ({:.3} MB); noted textures not taken (released, or outside the place's chunks) {:.2}",
                 c[LOADED_HANDED],
                 c[LOADED_RELEASED],
                 c[UNNAMED],
                 mb(LOADED_BYTES),
                 c[OBJECTS_MADE],
                 c[IMAGES_UPLOAD],
+                c[IMAGES_SMALL],
                 c[IMAGES_CARD],
                 c[WAIT_US] / 1e3 / images,
                 mb(DISCARDED_BYTES) + mb(RESET_BYTES),

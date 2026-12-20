@@ -1413,6 +1413,14 @@ pub(crate) fn shown_after_let_go(texture: &ID3D12Resource, slot: u32, by: &str) 
 /// Drops `object` once every submission running now has finished: at once
 /// if none is.
 pub(crate) fn retire<T: 'static>(object: T) {
+    // A plain host object does nothing as it goes but free memory.
+    let kind = std::any::TypeId::of::<T>();
+    if (kind == std::any::TypeId::of::<ID3D12Resource>() || kind == std::any::TypeId::of::<ID3D12Heap>())
+        && crate::perf_flags::reap_memory()
+    {
+        retire_release(0, Retired::new(object));
+        return;
+    }
     let started = STARTED.load(Ordering::Acquire);
     if started <= FINISHED.load(Ordering::Acquire) {
         RETIREMENTS[0].fetch_add(1, Ordering::Relaxed);
