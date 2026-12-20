@@ -9,8 +9,12 @@ param([Parameter(Mandatory)][string]$LarpExe)
 $ErrorActionPreference = 'Stop'
 $env:LARP_V06_V3_SHA256 = (Get-FileHash -Algorithm SHA256 -LiteralPath $LarpExe).Hash.ToLower()
 Write-Host "pinning bin\larp.exe $env:LARP_V06_V3_SHA256"
+# Keep the builder's Windows user name out of the paths Rust writes into the exe.
+$flags = $env:RUSTFLAGS
+# RUSTFLAGS replaces .cargo\config.toml's rustflags, so its crt-static is repeated here.
+$env:RUSTFLAGS = "$flags -C target-feature=+crt-static --remap-path-prefix=$($env:USERPROFILE)=home --remap-path-prefix=$(Split-Path (Split-Path $PSScriptRoot))=src".Trim()
 Push-Location (Split-Path $PSScriptRoot)
 try {
     cargo build --release --locked -p larp-launcher --target x86_64-pc-windows-msvc
     if ($LASTEXITCODE -ne 0) { throw "cargo failed ($LASTEXITCODE)" }
-} finally { Pop-Location; Remove-Item Env:LARP_V06_V3_SHA256 }
+} finally { Pop-Location; $env:RUSTFLAGS = $flags; Remove-Item Env:LARP_V06_V3_SHA256 }

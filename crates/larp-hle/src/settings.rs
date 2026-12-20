@@ -1777,6 +1777,7 @@ pub unsafe fn asking(manager: usize) {
     };
     let mut given = Vec::new();
     let mut live_frame_rate: Option<Option<u32>> = None;
+    let mut frame_rate_ours = false;
     for o in &mut s.opts {
         let Some(pick) = o.queued.take() else {
             continue;
@@ -1804,6 +1805,7 @@ pub unsafe fn asking(manager: usize) {
                 given.push(format!("{}={}", o.def.key, o.number(v)));
                 if o.def.key == "frame_rate" {
                     live_frame_rate = Some(Some(v.round() as u32));
+                    frame_rate_ours = explicit.is_some();
                 }
             }
         } else if o.def.key == "frame_rate" {
@@ -1817,6 +1819,10 @@ pub unsafe fn asking(manager: usize) {
     }
     if let Some(fps) = live_frame_rate {
         larp_gpu::frame::apply_live_fps(fps);
+        if !frame_rate_ours {
+            // Back to "default": the title's later asks count again.
+            larp_gpu::frame::apply_startup_fps(None);
+        }
     }
     // SAFETY: the manager's vtable and its set slot (the table); the set
     // reads the copy (frame_settings_copy into its pending block) and does

@@ -167,8 +167,10 @@ static LIVE_OVERRIDE_UNTIL: AtomicU64 = AtomicU64::new(0);
 /// Persistent startup cap from the settings file or `LARP_FRAME_RATE` in microseconds (`0` = inactive).
 /// When `LARP_FRAME_RATE` is explicitly set in the environment, pins the frame-clock
 /// interval for the session across every `SetFrameIntervalX` call the title emits
-/// (matching `larp_hle::settings`'s "fixed by env" semantics). Cleared if
-/// `apply_live_fps` is called.
+/// (matching `larp_hle::settings`'s "fixed by env" semantics). A cap picked in
+/// F10 (`apply_live_fps`) takes its place and is kept the same way: the title
+/// asks for its own 60 again whenever it applies its display settings (motion
+/// blur, for one). `apply_startup_fps(None)` gives the clock back to the title.
 static STARTUP_OVERRIDE_US: AtomicU64 = AtomicU64::new(0);
 static STARTUP_OVERRIDE_INIT: std::sync::Once = std::sync::Once::new();
 /// Foreground focus state of the presentation window (`true` by default so
@@ -660,14 +662,15 @@ pub fn apply_startup_fps(fps: Option<u32>) {
 pub fn apply_live_fps(fps: Option<u32>) {
     ensure_startup_override_initialized();
     let mut clock = clock();
-    // Explicit F10 menu selection takes ownership from any startup env override.
-    STARTUP_OVERRIDE_US.store(0, Ordering::Release);
     let Some(fps) = fps.filter(|&f| f > 0) else {
+        STARTUP_OVERRIDE_US.store(0, Ordering::Release);
         LIVE_OVERRIDE_US.store(0, Ordering::Relaxed);
         LIVE_OVERRIDE_UNTIL.store(0, Ordering::Relaxed);
         return;
     };
     let us = fps_to_interval_us(fps);
+    // Explicit F10 menu selection takes ownership from any startup env override.
+    STARTUP_OVERRIDE_US.store(us, Ordering::Release);
     let until = FRAME.load(Ordering::Relaxed).saturating_add(4);
     LIVE_OVERRIDE_US.store(us, Ordering::Relaxed);
     LIVE_OVERRIDE_UNTIL.store(until, Ordering::Release);
@@ -958,8 +961,19 @@ pub(crate) mod tests {
         assert_eq!(effective_interval_us(33_333), Duration::from_micros(16_667));
         apply_live_fps(Some(30));
         assert_eq!(effective_interval_us(16_667), Duration::from_micros(33_333));
+        // Kept past the commit window: the title asks for 60 again at every
+        // apply of its display settings, whatever cap was picked.
         FRAME.store(105, Ordering::Relaxed);
-        assert_eq!(effective_interval_us(25_000), Duration::from_micros(25_000));
+        assert_eq!(effective_interval_us(25_000), Duration::from_micros(33_333));
+        apply_live_fps(Some(1000));
+        FRAME.store(5_000, Ordering::Relaxed);
+        assert_eq!(effective_interval_us(16_667), Duration::from_micros(1_000));
+        // Back to the title's own: its asks count once the commit is over.
+        apply_live_fps(Some(60));
+        apply_startup_fps(None);
+        assert_eq!(effective_interval_us(33_333), Duration::from_micros(16_667));
+        FRAME.store(5_005, Ordering::Relaxed);
+        assert_eq!(effective_interval_us(33_333), Duration::from_micros(33_333));
 
         apply_live_fps(None);
         FRAME.store(saved_frame, Ordering::Relaxed);
