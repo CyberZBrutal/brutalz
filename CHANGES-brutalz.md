@@ -21,7 +21,12 @@ Base: larp-more-better v0.6.3 (`af6892c`, engine `e605cbd`), unchanged apart fro
   shipped resolution is now `monitor` and three of its RTX 40 parity cases expect the native backend; the files are
   signed again with brutalz's own key (`fixture.pub`), as any change to them breaks the old signature.
 - README brought up to date.
-@@MEDIDAS@@
+- Checked on an RTX 4090 at 4K (i9-14900K) with the validation script: all 100 checks pass with MFG Unlocker installed
+  (Streamline, 2x / 3x / 4x as before, its menu stays closed). Without it: 2x, 3x and 4x read 118, 169 and 194 fps on
+  screen (60, 56 and 54 fps of the game), and switching off works. A capture of the screen showed the frames made by
+  larp's own path differ from one another (none repeated).
+- Not checked in the game: the resolution rule (the test PC's monitor is 4K; covered by tests in both launchers),
+  RTX 20, 30 and 50 cards.
 
 ## brutalz-0.7.4 (2026-12-20)
 - Fixed: a frame rate limit picked in F10 did not last. The next time the game applied its display settings (switching
