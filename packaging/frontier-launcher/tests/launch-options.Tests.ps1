@@ -1858,9 +1858,10 @@ try {
         }
     }
 
-    Test-Case 'all 12 packaged launcher scripts parse cleanly' {
+    Test-Case 'all 13 packaged launcher scripts parse cleanly' {
+        # brutalz: 13 with dlss5.ps1.
         $scripts = @(Get-ChildItem (Join-Path $LauncherRoot 'bin') -Filter '*.ps1' -File)
-        Assert-Equal 12 $scripts.Count
+        Assert-Equal 13 $scripts.Count
         foreach ($file in $scripts) { $null = Read-ScriptAst $file.Name }
     }
 
@@ -1980,8 +1981,9 @@ try {
                 $cpuCoresSetting = $options.CpuCoresSetting
                 $onLinux = [bool]$case.OnLinux
                 $env:PROCESSOR_IDENTIFIER = $case.Cpu
+                # brutalz: Windows names are case-blind; clearing larp_cores there clears LARP_CORES too.
+                if ([IO.Path]::DirectorySeparatorChar -ne '\') { [Environment]::SetEnvironmentVariable('larp_cores', $null) }
                 [Environment]::SetEnvironmentVariable('LARP_CORES', $case.Shell)
-                [Environment]::SetEnvironmentVariable('larp_cores', $null)
                 foreach ($statement in $statements) { . $statement }
                 Assert-Equal $case.Expected $env:LARP_CORES
                 if ($case.ExpectOverride) { Assert-Equal $true ($environmentOverrides.Contains('LARP_CORES')) }
