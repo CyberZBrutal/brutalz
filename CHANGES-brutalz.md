@@ -2,6 +2,13 @@
 
 Base: larp-more-better v0.6.3 (`af6892c`, engine `e605cbd`), unchanged apart from what is listed here.
 
+## brutalz-0.7.4 (2026-12-20)
+- Fixed: a frame rate limit picked in F10 did not last. The next time the game applied its display settings (switching
+  motion blur, for one) it went back to 60 fps, while the menu still said Unlimited or 120. The limit picked in F10 now
+  stays until another one is picked, as the one in settings.ini already did. The fault came with larp-more-better.
+- The programs no longer hold folder names of the PC they were built on.
+- Everything else is the same as in 0.7.3.
+
 ## brutalz-0.7.3 (2026-12-20)
 - Fewer stutters. Two places where the processor waited inside a frame are gone:
   - The game reads back a few very small textures while it plays, and each read waited 6 to 17 ms for the card. Loaded
