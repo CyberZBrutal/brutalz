@@ -50,6 +50,7 @@ foreach ($name in 'Find-MfgUnlockerDll', 'Test-MfgUnlockerDll', 'Get-MfgUnlocker
 . (Get-TestFunction $launch 'Set-FrameGenerationEnvironment')
 . (Get-TestFunction $launch 'Set-MfgUnlockerMenuShown')
 . (Get-TestFunction $launch 'Test-ResolutionBiggerThan')
+. (Get-TestFunction $launch 'Get-ListedSizeWithin')
 . (Get-TestFunction $launch 'Set-HdrEnvironment')
 . (Get-TestFunction $setup 'Get-PagefileStatus')
 . (Get-TestFunction $setup 'Start-MemoryRead')
@@ -4682,6 +4683,44 @@ try {
         Assert-Equal $false (Test-ResolutionBiggerThan 'default' '1920x1080')
         Assert-Equal $false (Test-ResolutionBiggerThan '' '1920x1080')
         Assert-Equal 'monitor' (Read-TestOptions $bundled).Values.resolution
+    }
+
+    Test-Case 'brutalz: a preset picked by itself does not go above the monitor (Series S on a 1080p monitor)' {
+        foreach ($name in 'Apply-LaunchProfileOptions', 'Read-PresetSnapshot', 'Resolve-PresetFile') { . (Get-TestFunction $launch $name) }
+        foreach ($define in $script:schema) { . $define }
+        $bin = $Bin; $here = $LauncherRoot; $tool = $false; $onLinux = $false
+        $profileBlock = Get-TestStatement $launch '^if \(\$Profile\)'
+        $autoBlock = Get-TestStatement $launch '^if \(\$autoPresetSize'
+        $gameIniPath = Join-Path $temp 'auto-preset.ini'
+        $autoProfStampPath = Join-Path $temp 'auto-preset-profile.txt'
+        $otherOpts = Join-Path $temp 'auto-preset-options.ini'
+        function Get-MonitorSize($Options) { $monitor }
+        Assert-Equal '1280x720' (Get-ListedSizeWithin '1600x900')
+        Assert-Equal '3840x2160' (Get-ListedSizeWithin '5120x2160')
+        foreach ($case in @(
+            @{ Profile = 'Series S'; Source = 'first-run-auto'; Monitor = '1920x1080'; Expected = '1920x1080' },
+            @{ Profile = 'Series S'; Source = 'persisted-auto'; Options = 'resolution = default'; Saved = '2560x1440'; Monitor = '1920x1080'; Expected = '1920x1080' },
+            @{ Profile = 'Series S'; Source = 'persisted-auto'; Saved = '2560x1440'; Monitor = '1600x900'; Expected = '1280x720' },
+            @{ Profile = 'Series S'; Source = 'first-run-auto'; Monitor = '2560x1440'; Expected = '2560x1440' },
+            @{ Profile = 'Series S'; Source = 'first-run-auto'; Monitor = '3440x1440'; Expected = '2560x1440' },
+            @{ Profile = 'Low-End (6 GB)'; Source = 'first-run-auto'; Monitor = '1366x768'; Expected = '1280x720' },
+            @{ Profile = 'Series S'; Source = 'explicit'; Monitor = '1920x1080'; Expected = '2560x1440' },
+            @{ Profile = 'Series S'; Source = 'persisted-auto'; Options = 'resolution = 2560x1440'; Saved = '2560x1440'; Monitor = '1920x1080'; Expected = '2560x1440' },
+            @{ Profile = 'Series S'; Source = 'persisted-auto'; Saved = '2560x1440'; Monitor = ''; Expected = '2560x1440' }
+        )) {
+            Remove-Item -LiteralPath $gameIniPath, $autoProfStampPath -Force -ErrorAction SilentlyContinue
+            Copy-Item -LiteralPath (Join-Path $Bin 'settings-template.ini') $gameIniPath
+            if ($case.Saved) { Write-GameSettings $gameIniPath ([ordered]@{ resolution = $case.Saved }) }
+            if ($case.Options) { [IO.File]::WriteAllText($otherOpts, $case.Options); $options = Read-TestOptions $otherOpts } else { $options = Read-TestOptions $bundled }
+            $opt = $options.Values; $fromIni = $options.Explicit; $SeriesS = $false; $monitor = $case.Monitor
+            $Profile = $case.Profile
+            $startupProfile = [pscustomobject]@{ Source = $case.Source; PersistAuto = ($case.Source -eq 'first-run-auto') }
+            $autoPresetSize = ''
+            . $profileBlock
+            . $autoBlock
+            $got = Get-GameSettingValue (Read-GameSettingsFile $gameIniPath) 'resolution'
+            if ($got -ne $case.Expected) { throw "$($case.Profile), $($case.Source), [$($case.Options)], monitor $($case.Monitor): expected $($case.Expected), got $got" }
+        }
     }
 
     Test-Case 'brutalz: the MFG Unlocker menu is recorded as shown once, only with its DLL' {

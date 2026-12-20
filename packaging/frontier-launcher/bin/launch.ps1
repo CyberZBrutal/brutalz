@@ -796,6 +796,7 @@ if ($startupProfile.Source -eq 'first-run-auto') {
     Write-Host "Persisted auto-pick profile active: $Profile"
 }
 
+$autoPresetSize = ''
 if ($Profile) {
     $appliedProf = Apply-LaunchProfileOptions $Profile $bin $here ([bool]$tool) $startupProfile.Source $opt $spec $fromIni ([bool]$SeriesS)
     if ($appliedProf) {
@@ -804,6 +805,10 @@ if ($Profile) {
         $SeriesS = $appliedProf.SeriesS
         $profGame = $appliedProf.ProfileGame
         $profResolution = $appliedProf.ProfileResolution
+        # brutalz: the size of a preset picked by itself (8 GB: Series S, 2560x1440; 6 GB: Low-End, 1920x1080).
+        # A size written in options.ini on purpose stays; 'default' (older versions' options.ini) and 'monitor' do not.
+        if ($startupProfile.Source -in 'first-run-auto', 'persisted-auto' -and $profResolution -match '^\d+x\d+$' -and
+            -not ($appliedProf.UserKept.Contains('resolution') -and $opt['resolution'] -match '^\d+x\d+$')) { $autoPresetSize = $profResolution }
         foreach ($km in $appliedProf.KeptMessages) { Write-Host $km }
         $profileApplied = $false
         if ($profGame.Count -gt 0) {
@@ -873,6 +878,41 @@ function Test-ResolutionBiggerThan([string]$Saved, [string]$Monitor) {
     if ($Monitor -notmatch '^(\d+)x(\d+)$') { return $false }
     return ($sw -gt [int]$Matches[1] -or $sh -gt [int]$Matches[2])
 }
+# The monitor the game opens on (launcher: Display tab, else the primary one), in real pixels; '' if unknown.
+function Get-MonitorSize($Options) {
+    try {
+        Add-Type -Namespace LarpLaunch -Name Dpi -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetProcessDPIAware();'
+        [void][LarpLaunch.Dpi]::SetProcessDPIAware()
+        Add-Type -AssemblyName System.Windows.Forms
+        $screen = [System.Windows.Forms.Screen]::PrimaryScreen
+        $all = [System.Windows.Forms.Screen]::AllScreens
+        if ($Options['monitor'] -match '^[1-9]$' -and [int]$Options['monitor'] -le $all.Count) { $screen = $all[[int]$Options['monitor'] - 1] }
+        elseif ($Options['monitor'] -ne 'primary') { $found = $all | Where-Object { $_.DeviceName -ieq $Options['monitor'] } | Select-Object -First 1; if ($found) { $screen = $found } }
+        $b = $screen.Bounds
+        return "$($b.Width)x$($b.Height)"
+    } catch { return '' }
+}
+# brutalz: the biggest of the title's own sizes that fits in the monitor (a Series S takes no other).
+function Get-ListedSizeWithin([string]$Monitor) {
+    foreach ($size in '3840x2160', '2560x1440', '1920x1080', '1664x936', '1280x720') {
+        if (-not (Test-ResolutionBiggerThan $size $Monitor)) { return $size }
+    }
+    return '1280x720'
+}
+# brutalz: a preset picked by itself (8 GB cards: Series S at 2560x1440) does not go above the monitor either,
+# whatever options.ini says: on a 1080p monitor the game would draw pixels the screen cannot show.
+if ($autoPresetSize -and -not $onLinux) {
+    try {
+        $autoMonitor = Get-MonitorSize $opt
+        $savedResolution = Get-GameSettingValue (Read-GameSettingsFile $gameIniPath) 'resolution'
+        if ($savedResolution -in '', 'default') { $savedResolution = $autoPresetSize }
+        if (Test-ResolutionBiggerThan $savedResolution $autoMonitor) {
+            $fit = Get-ListedSizeWithin $autoMonitor
+            [void](Update-GameSettingsFile $gameIniPath { param($staged) Write-GameSettingsStaged $staged ([ordered]@{ resolution = $fit }) -PreserveLayout })
+            Write-Host "resolution: the automatic preset's $savedResolution is bigger than the monitor ($autoMonitor); set to $fit"
+        }
+    } catch { Write-Verbose "Could not fit the automatic preset to the monitor ($($_.Exception.Message))" }
+}
 # The output size. "monitor": the primary monitor's own size, in real pixels (not scaled by Windows' text size).
 $resolution = $opt['resolution']
 if ($resolution -eq 'monitor' -and $onLinux) {
@@ -880,19 +920,9 @@ if ($resolution -eq 'monitor' -and $onLinux) {
     $resolution = if ($env:LARP_LINUX_SCREEN -match '^\d+x\d+$') { $env:LARP_LINUX_SCREEN } else { 'default' }
     Write-Host "resolution: $resolution (the screen, as linux/run.sh measured it)"
 } elseif ($resolution -eq 'monitor') {
-    try {
-        Add-Type -Namespace LarpLaunch -Name Dpi -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetProcessDPIAware();'
-        [void][LarpLaunch.Dpi]::SetProcessDPIAware()
-        Add-Type -AssemblyName System.Windows.Forms
-        # The monitor chosen in the launcher (Display tab), else the primary one.
-        $screen = [System.Windows.Forms.Screen]::PrimaryScreen
-        $all = [System.Windows.Forms.Screen]::AllScreens
-        if ($opt['monitor'] -match '^[1-9]$' -and [int]$opt['monitor'] -le $all.Count) { $screen = $all[[int]$opt['monitor'] - 1] }
-        elseif ($opt['monitor'] -ne 'primary') { $found = $all | Where-Object { $_.DeviceName -ieq $opt['monitor'] } | Select-Object -First 1; if ($found) { $screen = $found } }
-        $b = $screen.Bounds
-        $resolution = "$($b.Width)x$($b.Height)"
-        Write-Host "resolution: $resolution, the monitor's own (launcher: Output resolution from = This monitor)"
-    } catch { $resolution = 'default' }
+    $resolution = Get-MonitorSize $opt
+    if ($resolution) { Write-Host "resolution: $resolution, the monitor's own (launcher: Output resolution from = This monitor)" }
+    else { $resolution = 'default' }
 }
 # The title's own sizes; any other (ultrawide, 16:10) is listed in place of one of its modes, as a Series X only.
 $listed = @('3840x2160', '2560x1440', '1920x1080', '1664x936', '1280x720')
