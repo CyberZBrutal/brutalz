@@ -2,7 +2,7 @@
 
 Base: larp-more-better v0.6.3 (`af6892c`, engine `e605cbd`), unchanged apart from what is listed here.
 
-## brutalz-0.7.6 (not released)
+## brutalz-0.7.6 (2026-12-20)
 
 - launcher.cmd: a preset picked by itself no longer goes above the monitor. On a fresh install, cards with up to
   8.5 GB get the Series S preset (2560x1440) and up to 6.5 GB the Low-End one (1920x1080), whatever the monitor:
@@ -12,6 +12,10 @@ Base: larp-more-better v0.6.3 (`af6892c`, engine `e605cbd`), unchanged apart fro
   written in options.ini on purpose, and a preset picked by hand, stay. larp-launcher.exe picks no preset by itself.
 - Launcher tests: the script count includes dlss5.ps1 (it was never parsed), and the core placement test keeps
   LARP_CORES on Windows. All 140 pass.
+- Unchanged from 0.7.5: bin/larp.exe and larp-launcher.exe (same files), so speed and controls are those of 0.7.5.
+- Checked: the nine resolution cases in the launcher tests, through launch.ps1's own preset code; the game started
+  from the package with the validation script. Not checked in the game: the automatic preset itself (the test PC has
+  a 24 GB card and a 4K monitor, where no preset is picked by itself).
 
 ## brutalz-0.7.5 (2026-12-20)
 - RTX 40: **frame generation 3x to 6x works without MFG Unlocker.** Without its DLL, F10 offered 3x and up, but
