@@ -651,6 +651,7 @@ pub fn play(root: &Path, facts: Option<&str>) -> Result<i32> {
     if let Some(memory) = &memory {
         launcher_log(root, memory);
     }
+    frontier::mark_mfg_menu_shown(root);
     let mut child = match spawn(root, &r.exe, &argv, &vars, &env, files) {
         Ok(child) => child,
         Err(e) => {

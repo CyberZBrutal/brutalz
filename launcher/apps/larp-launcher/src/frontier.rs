@@ -269,6 +269,15 @@ fn resolution<'a>(
     }
 }
 
+/// brutalz: MFG Unlocker opens its own menu over the game the first time and keeps the keyboard until Backspace.
+/// It records that it was shown in `bin\RTX40MFG-UI.ini`; writing that once beforehand keeps it closed, as launch.ps1 does.
+pub fn mark_mfg_menu_shown(root: &Path) {
+    let ini = root.join("bin").join("RTX40MFG-UI.ini");
+    if v06::find_mfg(root, None, None).is_some() && !ini.exists() {
+        let _ = std::fs::write(ini, "[Overlay]\r\nFirstLaunchMenuShown=1\r\n");
+    }
+}
+
 /// brutalz: whether a size from settings.ini (`3840x2160`, or `4k` / `1440p` / `1080p`) is wider or taller than `monitor`.
 pub(crate) fn bigger_than(saved: &str, monitor: &str) -> bool {
     let size = |t: &str| {
@@ -757,6 +766,34 @@ pub fn scoped_env(
         out.insert(SKIP.into(), hashes.join(","));
     }
     Ok((out, warnings))
+}
+#[cfg(test)]
+#[test]
+fn brutalz_rtx40_without_mfg_dll_takes_the_native_backend() -> Result<()> {
+    let l = legacy::load()?;
+    let dir = tempfile::tempdir()?;
+    let game = Map::from([("frame_generator".into(), "dlss".into()), ("frame_generation".into(), "4x".into())]);
+    let host = |gpu: &str| Host {
+        gpu: discover::Hardware { gpu: Some(gpu.into()), ..Default::default() },
+        ..Host::default()
+    };
+    let backend = |gpu: &str| -> Result<Option<String>> {
+        let (out, _) = scoped_env(dir.path(), &l, &l.plan.shipped, &game, &Map::new(), &host(gpu))?;
+        Ok(out.get("LARP_FG_BACKEND").cloned())
+    };
+    assert_eq!(backend("NVIDIA GeForce RTX 4090")?.as_deref(), Some("native"));
+    assert_eq!(backend("NVIDIA GeForce RTX 3080")?.as_deref(), Some("streamline"));
+    assert_eq!(backend("NVIDIA GeForce RTX 5060 Ti")?.as_deref(), Some("streamline"));
+    std::fs::create_dir_all(dir.path().join("bin/mfg"))?;
+    std::fs::write(dir.path().join("bin/mfg/MFGUnlocker.dll"), [])?;
+    assert_eq!(backend("NVIDIA GeForce RTX 4090")?.as_deref(), Some("streamline"));
+    mark_mfg_menu_shown(dir.path());
+    let ini = std::fs::read_to_string(dir.path().join("bin/RTX40MFG-UI.ini"))?;
+    assert!(ini.contains("FirstLaunchMenuShown=1"), "{ini}");
+    std::fs::write(dir.path().join("bin/RTX40MFG-UI.ini"), "[Overlay]\r\nLayoutScale=1.5\r\n")?;
+    mark_mfg_menu_shown(dir.path());
+    assert!(std::fs::read_to_string(dir.path().join("bin/RTX40MFG-UI.ini"))?.contains("LayoutScale"));
+    Ok(())
 }
 pub fn matrix() -> Result<()> {
     let l = legacy::load()?;

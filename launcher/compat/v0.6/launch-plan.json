@@ -347,7 +347,7 @@
       "^(off|2|3|4)$"
     ],
     "resolution": [
-      "default",
+      "monitor",
       "^(default|monitor|[1-9][0-9]{2,4}x[1-9][0-9]{2,4})$"
     ],
     "frame_pacing": [
@@ -825,7 +825,7 @@
   },
   "shipped": {
     "frame_rate": "menu",
-    "resolution": "default",
+    "resolution": "monitor",
     "borderless": "menu",
     "vsync": "default",
     "no_tearing": "default",

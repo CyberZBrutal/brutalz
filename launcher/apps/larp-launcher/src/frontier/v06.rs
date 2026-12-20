@@ -323,6 +323,13 @@ pub(super) fn finish(
         .eq_ignore_ascii_case("skodar");
     if warp || skodar && requested && streamline(root, out) {
         out.insert("LARP_FG_BACKEND".into(), "native".into());
+    } else if !skodar
+        && !mfg.verified
+        && h.gpu.gpu.as_deref().is_some_and(|name| RTX40.is_match(name))
+    {
+        // brutalz: on RTX 40 without the MFG Unlocker DLL, Streamline's DLSS-G stops at 2x, while larp's own path
+        // with the built-in Ada unlocker makes 2x to 6x (as launch.ps1 does).
+        out.insert("LARP_FG_BACKEND".into(), "native".into());
     } else if !skodar && o["streamline"] != "off" && !xess {
         out.insert("LARP_FG_BACKEND".into(), "streamline".into());
     }

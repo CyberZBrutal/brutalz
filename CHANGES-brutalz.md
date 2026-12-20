@@ -4,11 +4,11 @@ Base: larp-more-better v0.6.3 (`af6892c`, engine `e605cbd`), unchanged apart fro
 
 ## brutalz-0.7.5 (2026-12-20)
 - RTX 40: **frame generation 3x to 6x works without MFG Unlocker.** Without its DLL, F10 offered 3x and up, but
-  Streamline's DLSS-G answered "invalid state" and stayed at 2x without a word. On RTX 40 without the DLL, `launch.ps1`
-  now picks larp's own DLSS frame generation (`LARP_FG_BACKEND=native`), whose built-in Ada unlocker (from
+  Streamline's DLSS-G answered "invalid state" and stayed at 2x without a word. On RTX 40 without the DLL, both
+  launchers (`launch.ps1` and `larp-launcher.exe`, which picks the backend by itself) now pick larp's own DLSS frame generation (`LARP_FG_BACKEND=native`), whose built-in Ada unlocker (from
   larp-more-better) makes 2x to 6x. With the DLL, or with `LARP_FG_BACKEND` set, nothing changes.
-- MFG Unlocker's own menu no longer opens over the game the first time and keeps the keyboard: `launch.ps1` (and
-  launcher.cmd's download) writes `bin\RTX40MFG-UI.ini` with the menu recorded as shown, when the file is not there
+- MFG Unlocker's own menu no longer opens over the game the first time and keeps the keyboard: both launchers (and
+  launcher.cmd's download) write `bin\RTX40MFG-UI.ini` with the menu recorded as shown, when the file is not there
   yet. Backspace still opens it.
 - F10 says when Streamline's DLSS-G gave fewer generated frames than asked for (RTX 20 and 30 without MFG Unlocker),
   and that MFG Unlocker gives 3x and up. Before, it said the built-in unlocker was active up to 6x.
@@ -17,6 +17,9 @@ Base: larp-more-better v0.6.3 (`af6892c`, engine `e605cbd`), unchanged apart fro
   larp-launcher.exe, the screen in launcher.cmd); `resolution = monitor` (Output resolution from = This monitor) is now
   the shipped value. Following the monitor, a size in settings.ini bigger than the monitor (a settings.ini brought from
   a 4K PC) gives way to the monitor's. A size picked on purpose, or the High End PC, XSX and Series S presets, stay.
+- larp-launcher.exe carries larp-more-better v0.6's launcher plan as signed data (`launcher/compat/v0.6`). The plan's
+  shipped resolution is now `monitor` and three of its RTX 40 parity cases expect the native backend; the files are
+  signed again with brutalz's own key (`fixture.pub`), as any change to them breaks the old signature.
 - README brought up to date.
 @@MEDIDAS@@
 
