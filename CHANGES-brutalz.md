@@ -2,6 +2,22 @@
 
 Base: larp-more-better v0.6.3 (`af6892c`, engine `e605cbd`), unchanged apart from what is listed here.
 
+## brutalz-0.7.3 (2026-12-20)
+- Fewer stutters. Two places where the processor waited inside a frame are gone:
+  - The game reads back a few very small textures while it plays, and each read waited 6 to 17 ms for the card. Loaded
+    textures of one level, uncompressed and up to 64 KB now keep their bytes in memory, and the read is served from
+    there (`LARP_SMALL_TEXTURE_BYTES`, `0` = off).
+  - Video memory no longer in use was freed in the middle of a frame, with the threads that record it waiting. A
+    background thread frees it now (`LARP_REAP_MEMORY`, `0` = off).
+- Measured against 0.7.2 with VIrage's fast road flight (RTX 4090, i9-14900K, native 4K, no frame generation, DLSS 5
+  off, three runs each, alternated), averages per 172 s run: frames at least 30% longer than their neighbours 18.7 -> 8.3,
+  at least 50% longer 5.0 -> 1.3, longest frame 41.9 -> 37.2 ms, 1% low 30.7 -> 31.7, p99.9 35.3 -> 33.1 ms. Average fps
+  (40.7 -> 40.6) and latency (43.4 -> 43.7 ms) are the same. Runs differ a lot: 8 to 27 such frames in 0.7.2, 7 to 10 here.
+- Stutters were measured on that road only, the route with the most of them, and on an RTX 4090 only.
+- What is left is mild and comes while the map is being unpacked. One 80 ms frame seen once in testing, when a new 32 MB
+  upload buffer was made, is not addressed.
+- Shaders and presets are the ones of 0.7.2.
+
 ## brutalz-0.7.2 (2026-12-19)
 - Faster where the card is the limit: shaders reach their inputs by shorter paths.
   - Pixel shaders of screen passes read their textures and read-only buffers from root tables, not through the heap
