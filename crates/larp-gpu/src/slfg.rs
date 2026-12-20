@@ -1747,16 +1747,25 @@ pub(crate) fn status() -> Option<String> {
         return Some("Streamline: not in (see the log).".to_owned());
     }
     let state = STATE.lock().unwrap_or_else(|e| e.into_inner());
+    let stepped_down = state.as_ref().is_some_and(|s| s.on && s.stepped_down);
     let mut said = match state.as_ref() {
         Some(s) if s.on => format!("DLSS-G through Streamline: {}x (shown {}x).", s.generated + 1, FG_PER.load(Relaxed)),
         _ => "DLSS-G through Streamline: off (on at the next frame with the upscaler's inputs).".to_owned(),
     };
     drop(state);
-    if let Some(note) = crate::mfg::status_note() {
+    if stepped_down {
+        // brutalz: the driver refused the count asked for and the menu kept showing it: say so.
+        said.push_str(&format!(" {}", stepped_down_note()));
+    } else if let Some(note) = crate::mfg::status_note() {
         said.push(' ');
         said.push_str(&note);
     }
     Some(said)
+}
+
+/// What the menu says when DLSS-G took fewer generated frames than asked for.
+fn stepped_down_note() -> &'static str {
+    "This card's DLSS-G refused more through Streamline: MFG Unlocker (launcher.cmd, Setup tab) lets it make 3x and up."
 }
 
 /// A line for the frame-rate report.
@@ -2313,6 +2322,12 @@ pub(crate) mod tests {
         }
     }
 
+    fn stepped_down_note_names_the_fix() {
+        let note = super::stepped_down_note();
+        assert!(note.contains("MFG Unlocker") && note.contains("3x"), "{note}");
+    }
+
+    #[test]
     fn most_raised() {
         let mut state = State::default();
         for _ in 0..8 {

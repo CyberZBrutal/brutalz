@@ -1249,7 +1249,7 @@ function Update-Status {
     if (Get-Command Update-NrFilesNote -ErrorAction SilentlyContinue) { Update-NrFilesNote }
     $hasMfg = Test-Path -LiteralPath (Join-Path $Bin 'mfg\MFGUnlocker.dll') -PathType Leaf
     $rtx50 = $gpu -match 'RTX\s*50[0-9]{2}'
-    $status['mfg'].Text = if ($hasMfg) { 'Installed: bin\mfg\MFGUnlocker.dll. Frame generation runs through Streamline; pick 3x and up in F10. Backspace in play opens its menu.' } elseif (-not $isNvidia) { 'NVIDIA RTX cards only' } elseif ($rtx50) { 'Not needed: RTX 50 generates 3x and up by itself' } else { 'Not installed. The same pinned DLL VODKA uses (dashdogy/MFG-Unlocker 1.7.3, checked by SHA-256).' }
+    $status['mfg'].Text = if ($hasMfg) { 'Installed: bin\mfg\MFGUnlocker.dll. Frame generation runs through Streamline; pick 3x and up in F10. Backspace in play opens its menu.' } elseif (-not $isNvidia) { 'NVIDIA RTX cards only' } elseif ($rtx50) { 'Not needed: RTX 50 generates 3x and up by itself' } elseif ($gpu -match 'RTX\s*40[0-9]{2}') { 'Optional on RTX 40: 3x to 6x already work without it (larp''s own frame generation). With it, frame generation runs through Streamline as in VODKA.' } else { 'Not installed. The same pinned DLL VODKA uses (dashdogy/MFG-Unlocker 1.7.3, checked by SHA-256).' }
     $bMfg.Enabled = $isNvidia -and -not $rtx50 -and -not $hasMfg
     if ($status.Contains('dlssver')) { $status['dlssver'].Text = if ($isNvidia) { Get-DlssVersionsText } else { 'NVIDIA cards only' } }
     $status['plugins'].Text = 'Place optional .dll / .asi plugins in mods\ or bin\mods\.'
@@ -1597,7 +1597,7 @@ $brutalMfgZip = @{
     DllSha = 'AE31D1D40AD47C017E7A61C94B40EE828475EBC544BF4A84711C70B7FA46DB7C'
 }
 function Install-BrutalMfg {
-    $ask = [System.Windows.Forms.MessageBox]::Show("Download MFG Unlocker 1.7.3 (5 MB) from github.com/dashdogy/MFG-Unlocker?`r`n`r`nThe same pinned DLL VODKA installs. It lets DLSS frame generation make 3x and more on RTX 20, 30 and 40 through Streamline. It is checked by SHA-256 and put in bin\mfg\. MFG Unlocker on the NVIDIA tab set to Off leaves it unused.", 'MFG Unlocker', 'OKCancel', 'Question')
+    $ask = [System.Windows.Forms.MessageBox]::Show("Download MFG Unlocker 1.7.3 (5 MB) from github.com/dashdogy/MFG-Unlocker?`r`n`r`nThe same pinned DLL VODKA installs. It lets DLSS frame generation make 3x and more on RTX 20 and 30 through Streamline (RTX 40 makes them without it; with it, through Streamline as in VODKA). It is checked by SHA-256 and put in bin\mfg\. MFG Unlocker on the NVIDIA tab set to Off leaves it unused.", 'MFG Unlocker', 'OKCancel', 'Question')
     if ($ask -ne 'OK') { return $false }
     $zip = Join-Path (Join-Path $Root 'downloads') 'MFGUnlocker-v1.7.3.zip'
     $ok = $false
@@ -1623,6 +1623,9 @@ function Install-BrutalMfg {
                 throw 'MFGUnlocker.dll does not match its pinned SHA-256'
             }
             Move-Item -LiteralPath $part (Join-Path $to 'MFGUnlocker.dll') -Force
+            # Its menu opens over the game the first time and keeps the keyboard: record it as shown (Backspace still opens it).
+            $menuIni = Join-Path $Bin 'RTX40MFG-UI.ini'
+            if (-not (Test-Path -LiteralPath $menuIni)) { [IO.File]::WriteAllText($menuIni, "[Overlay]`r`nFirstLaunchMenuShown=1`r`n") }
         } finally { $archive.Dispose() }
         Remove-Item -LiteralPath $zip -Force -ErrorAction SilentlyContinue
         $out.AppendText("MFG Unlocker: installed in bin\mfg`r`n")

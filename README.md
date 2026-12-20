@@ -1,15 +1,15 @@
 # brutalz
 
 An experimental personal fork of **[larp-more-better](https://git.gtahub.st/larp-more-better/larp-more-better)** v0.6.3, an Xbox Series (GDK) compatibility and translation runtime for Windows x64.
-It keeps larp-more-better as it is and adds one thing: **DLSS 5 Neural Rendering**, ported from **[VODKA](https://github.com/skuza-oss/vodka)** (also a GPL-3.0 fork of `larp`).
+It is larp-more-better with these additions (each one, with its measurements, in [CHANGES-brutalz.md](CHANGES-brutalz.md)):
 
-- F3 in play switches it on or off; it is also in F10 and on the launcher's NVIDIA tab. It is off by default.
-- Switch **DLSS 5** on in larp-launcher.exe (Graphics): the first time it offers to download the files (`bin\dlss5.ps1`; launcher.cmd has the same in its Setup tab). They are the same pinned files VODKA's launcher installs (745 MB, each checked by SHA-256). RTX 50 runs NVIDIA's signed model; RTX 20, 30 and 40 run the openNR FP16 build.
+- **DLSS 5 Neural Rendering**, ported from **[VODKA](https://github.com/skuza-oss/vodka)** (also a GPL-3.0 fork of `larp`). F3 in play switches it; F10 has DLSS 5, its Resolution, Strength (1.0 to 5.0), Mode (Pre-SR, recommended, or Final) and Passes. It is off by default. The first time, larp-launcher.exe (Graphics) or launcher.cmd (Setup tab) offers to download its files: the same pinned files VODKA's launcher installs (745 MB, each checked by SHA-256). RTX 50 runs NVIDIA's signed model; RTX 20, 30 and 40 run the openNR FP16 build.
+- **Frame generation 3x to 6x on RTX 40 with nothing to download**: larp's own DLSS frame generation with its built-in unlocker. The Setup tab's Download MFG Unlocker (the DLL VODKA uses) is still there: with it, frame generation runs through Streamline as in VODKA, and on RTX 20 and 30 it is what gives 3x and up.
+- **Faster where the card is the limit and fewer stutters**: 25 shaders from VODKA v0.7.7 used in place of the translated ones (`shader_replace = off` in options.ini goes back), shorter paths from shaders to their inputs, and two waits inside a frame removed.
+- Mouse and keyboard driving on W / S (the mouse buttons stay on the weapon), F11 screenshots in SDR too, and the frame rate limit picked in F10 kept.
 - Download it from [Releases](https://github.com/CyberZBrutal/brutalz/releases), extract into a new folder and open **larp-launcher.exe** (presets such as PS5 Pro) or **launcher.cmd** (downloads DLSS 5 and MFG Unlocker in its Setup tab). The package has no `larp-znver5.exe`: every CPU runs `bin\larp.exe`. To move from larp-more-better, copy `data\`, `game-dir.txt`, `options.ini`, `bindings.ini` and `env.ini` from the old folder.
 - Two launchers: `larp-launcher.exe` (larp-more-better's native one: presets such as PS5 Pro, Graphics, Display & HDR) and `launcher.cmd` (the PowerShell one, whose Setup tab downloads DLSS 5 and MFG Unlocker). They share the same settings. After changing `bin\larp.exe`, rebuild the native one with `launcher/tools/build-brutalz-launcher.ps1`.
-- The Setup tab also has Download MFG Unlocker: the DLL VODKA uses to let DLSS frame generation make 3x to 6x on RTX 20, 30 and 40 through Streamline (larp-more-better already loads it; brutalz only fetches it).
-- With DLSS 5 off, performance matches larp-more-better v0.6.3: measured on an RTX 4090 at 4K, same save and route, 48.8 fps against 48.85.
-
+- Measured on an RTX 4090 and i9-14900K only, with [VIrage](https://github.com/VIrage-bench/VIrage)'s road flight at native 4K: about 40 fps, 1% low about 32.5 (0.7.4).
 Everything else, and the credit for it, belongs to the larp-frontier, larp-more-better and VODKA authors (see [CREDITS.md](CREDITS.md)). This fork is not affiliated with any of them.
 Changes made here are listed in [CHANGES-brutalz.md](CHANGES-brutalz.md). GPL-3.0-or-later, as upstream.
 

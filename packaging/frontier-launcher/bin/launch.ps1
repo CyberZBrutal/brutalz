@@ -1346,6 +1346,14 @@ if ($cacheFreeGb -lt 0 -and -not $onLinux) {
 $dsCacheGb = Resolve-DstorageCacheGb $cacheFreeGb ([string]$env:LARP_DSTORAGE_CACHE_GB)
 if ($dsCacheGb) { $env:LARP_DSTORAGE_CACHE_GB = $dsCacheGb }
 
+# brutalz: MFG Unlocker opens its own menu over the game the first time and keeps the keyboard until Backspace.
+# It records that it was shown in bin\RTX40MFG-UI.ini; writing that once beforehand keeps it closed (Backspace still opens it).
+function Set-MfgUnlockerMenuShown([string]$BinDir) {
+    if (-not $BinDir -or -not (Find-MfgUnlockerDll $BinDir $env:LARP_MFG_UNLOCKER_DLL)) { return }
+    $ini = Join-Path $BinDir 'RTX40MFG-UI.ini'
+    if (Test-Path -LiteralPath $ini) { return }
+    try { [IO.File]::WriteAllText($ini, "[Overlay]`r`nFirstLaunchMenuShown=1`r`n") } catch { }
+}
 # Select defaults after tool and env.ini overrides so the guard sees the same MFG request as larp.exe.
 function Set-FrameGenerationEnvironment($Options, [string]$SettingsPath, [string]$BinDir, [string]$GpuName, [bool]$XessOn, $EnvironmentOverrides) {
     $fg = Get-GameFrameGenSettings $SettingsPath
@@ -1387,6 +1395,11 @@ function Set-FrameGenerationEnvironment($Options, [string]$SettingsPath, [string
         if ($mfgRequested -and (Test-Streamline $BinDir $env:LARP_STREAMLINE_DIR $env:LARP_DLSS_PATH)) {
             $env:LARP_FG_BACKEND = 'native'
         }
+    } elseif ($GpuName -match 'GeForce RTX\s*40\d\d' -and -not (Find-MfgUnlockerDll $BinDir $env:LARP_MFG_UNLOCKER_DLL)) {
+        # brutalz: on RTX 40 without the MFG Unlocker DLL, Streamline's DLSS-G stops at 2x (3x and up are refused
+        # as "invalid state"), while larp's own path with the built-in Ada unlocker (crates/larp-gpu/src/mfg.rs)
+        # makes 2x to 6x. With the DLL, Streamline as before.
+        $env:LARP_FG_BACKEND = 'native'
     } elseif ($Options['streamline'] -ne 'off' -and -not $XessOn) {
         $env:LARP_FG_BACKEND = 'streamline'
     }
@@ -1528,6 +1541,7 @@ Clear-ReportMainPrio (Join-Path $here 'env.ini') $mainPrioFromShell $environment
 Write-Host (Get-MemoryModeSummary $opt)
 $primaryGpuName = if ($primaryAdapter) { [string]$primaryAdapter.Name } else { '' }
 Set-FrameGenerationEnvironment $opt $gameIniPath $bin $primaryGpuName ([bool]$xess) $environmentOverrides
+Set-MfgUnlockerMenuShown $bin
 if (-not $tool -and -not $onLinux -and $env:LARP_D3D_BG_WORK -ne '1') {
     $multiplier = if ($env:LARP_FRAME_GENERATION) { $env:LARP_FRAME_GENERATION } else { (Get-GameFrameGenSettings $gameIniPath).FrameGeneration }
     $developerModeNotice = Get-DeveloperModeNotice (Test-FrameGenerationEnabled $multiplier $env:LARP_XESS_FG)

@@ -48,6 +48,7 @@ foreach ($name in 'Find-MfgUnlockerDll', 'Test-MfgUnlockerDll', 'Get-MfgUnlocker
 . (Get-TestFunction $launch 'Resolve-FrameGeneratorGuard')
 . (Get-TestFunction $setup 'Test-Streamline')
 . (Get-TestFunction $launch 'Set-FrameGenerationEnvironment')
+. (Get-TestFunction $launch 'Set-MfgUnlockerMenuShown')
 . (Get-TestFunction $launch 'Set-HdrEnvironment')
 . (Get-TestFunction $setup 'Get-PagefileStatus')
 . (Get-TestFunction $setup 'Start-MemoryRead')
@@ -4631,6 +4632,60 @@ try {
             Assert-Equal 'skodar' $env:LARP_FRAME_GENERATOR
         } finally {
             Remove-Item Env:LARP_MFG_UNLOCKER, Env:LARP_MFG_UNLOCKER_DLL, Env:LARP_FRAME_GENERATOR, Env:LARP_FG_BACKEND -ErrorAction SilentlyContinue
+        }
+    }
+
+    Test-Case 'brutalz: RTX 40 without the MFG Unlocker DLL takes larp''s own frame generation, which makes 3x and up' {
+        $fgIni = Join-Path $temp 'brutalz-rtx40-settings.ini'
+        [IO.File]::WriteAllLines($fgIni, @('frame_generation = 4x', 'frame_generator = dlss'))
+        $options = (Read-TestOptions $bundled).Values
+        $binDir = Join-Path $temp 'brutalz-rtx40-bin'
+        $dll = Join-Path (Join-Path $binDir 'mfg') 'MFGUnlocker.dll'
+        $null = New-Item -ItemType Directory -Force -Path (Split-Path -Parent $dll)
+        $none = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+        $clear = { Remove-Item Env:LARP_MFG_UNLOCKER, Env:LARP_MFG_UNLOCKER_DLL, Env:LARP_FRAME_GENERATOR, Env:LARP_FG_BACKEND -ErrorAction SilentlyContinue }
+        try {
+            foreach ($gpu in 'NVIDIA GeForce RTX 4090', 'NVIDIA GeForce RTX 4060 Laptop GPU') {
+                & $clear
+                Set-FrameGenerationEnvironment $options $fgIni $binDir $gpu $false $none
+                Assert-Equal 'native' $env:LARP_FG_BACKEND
+            }
+            foreach ($gpu in 'NVIDIA GeForce RTX 3080', 'NVIDIA GeForce RTX 5090') {
+                & $clear
+                Set-FrameGenerationEnvironment $options $fgIni $binDir $gpu $false $none
+                Assert-Equal 'streamline' $env:LARP_FG_BACKEND
+            }
+            [IO.File]::WriteAllText($dll, '')
+            & $clear
+            Set-FrameGenerationEnvironment $options $fgIni $binDir 'NVIDIA GeForce RTX 4090' $false $none
+            Assert-Equal 'streamline' $env:LARP_FG_BACKEND
+            Remove-Item -LiteralPath $dll
+            & $clear
+            $env:LARP_FG_BACKEND = 'streamline'
+            Set-FrameGenerationEnvironment $options $fgIni $binDir 'NVIDIA GeForce RTX 4090' $false $none
+            Assert-Equal 'streamline' $env:LARP_FG_BACKEND
+        } finally {
+            & $clear
+            Remove-Item -LiteralPath $binDir -Recurse -Force -ErrorAction SilentlyContinue
+        }
+    }
+
+    Test-Case 'brutalz: the MFG Unlocker menu is recorded as shown once, only with its DLL' {
+        $binDir = Join-Path $temp 'brutalz-mfg-menu-bin'
+        $ini = Join-Path $binDir 'RTX40MFG-UI.ini'
+        $dll = Join-Path (Join-Path $binDir 'mfg') 'MFGUnlocker.dll'
+        $null = New-Item -ItemType Directory -Force -Path (Split-Path -Parent $dll)
+        try {
+            Set-MfgUnlockerMenuShown $binDir
+            Assert-Equal $false (Test-Path -LiteralPath $ini)
+            [IO.File]::WriteAllText($dll, '')
+            Set-MfgUnlockerMenuShown $binDir
+            Assert-Equal $true ([IO.File]::ReadAllText($ini).Contains("[Overlay]`r`nFirstLaunchMenuShown=1"))
+            [IO.File]::WriteAllText($ini, "[Overlay]`r`nFirstLaunchMenuShown=1`r`nLayoutScale=1.5`r`n")
+            Set-MfgUnlockerMenuShown $binDir
+            Assert-Equal $true ([IO.File]::ReadAllText($ini).Contains('LayoutScale=1.5'))
+        } finally {
+            Remove-Item -LiteralPath $binDir -Recurse -Force -ErrorAction SilentlyContinue
         }
     }
 
