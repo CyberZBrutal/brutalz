@@ -5675,7 +5675,7 @@ function Set-WizardConsole([string]$mode) {
     if ($mode -eq 'auto') {
         Set-ChoiceValue '_console' 'x'
         if ($script:wzDisplaySetResolution) {
-            Set-ChoiceValue 'resolution' 'default'
+            Set-ChoiceValue 'resolution' 'monitor'  # brutalz: the shipped default (launch.ps1's $spec) follows the monitor
             $script:wzDisplaySetResolution = $false
         }
         $script:wzAutoConsole = $true
@@ -5709,7 +5709,7 @@ $wzBorderless = New-WizardButton $p 'Borderless fullscreen (recommended: quick t
 $wzWindow = New-WizardButton $p 'In a window' 0 120 620 { Set-WizardDisplay 'off' } $true
 function Set-WizardDisplay([string]$borderless) {
     # Keep display mode independent of overriding resolution=monitor when Auto console mode is selected,
-    # so resolution stays 'default', $userSupersededPreset stays $false, and Test-ProfileOptionsPristine passes.
+    # so resolution stays the shipped 'monitor', $userSupersededPreset stays $false, and Test-ProfileOptionsPristine passes.
     if (-not $script:wzAutoConsole) {
         Set-ChoiceValue 'resolution' 'monitor'
         $script:wzDisplaySetResolution = $true

@@ -49,6 +49,7 @@ foreach ($name in 'Find-MfgUnlockerDll', 'Test-MfgUnlockerDll', 'Get-MfgUnlocker
 . (Get-TestFunction $setup 'Test-Streamline')
 . (Get-TestFunction $launch 'Set-FrameGenerationEnvironment')
 . (Get-TestFunction $launch 'Set-MfgUnlockerMenuShown')
+. (Get-TestFunction $launch 'Test-ResolutionBiggerThan')
 . (Get-TestFunction $launch 'Set-HdrEnvironment')
 . (Get-TestFunction $setup 'Get-PagefileStatus')
 . (Get-TestFunction $setup 'Start-MemoryRead')
@@ -3590,7 +3591,7 @@ try {
         $script:loading = $false
         $simChoices = [ordered]@{
             _console        = 'x'
-            resolution      = 'default'
+            resolution      = 'monitor'
             stream_budget   = 'default'
             kept_textures   = 'default'
             ui_half         = 'default'
@@ -3615,7 +3616,7 @@ try {
         # Step 1: Click Auto on console page, then click Borderless fullscreen (recommended) on display page!
         Set-WizardConsole 'auto'
         Set-WizardDisplay 'on'
-        Assert-Equal 'default' $simChoices['resolution']
+        Assert-Equal 'monitor' $simChoices['resolution']
         Assert-Equal 'on' $gameChoices['borderless']
         Assert-Equal $true $script:wzAutoConsole
         Assert-Equal $false $script:userSupersededPreset
@@ -4668,6 +4669,17 @@ try {
             & $clear
             Remove-Item -LiteralPath $binDir -Recurse -Force -ErrorAction SilentlyContinue
         }
+    }
+
+    Test-Case 'brutalz: following the monitor, a saved size bigger than the monitor gives way' {
+        Assert-Equal $true (Test-ResolutionBiggerThan '3840x2160' '2560x1440')
+        Assert-Equal $true (Test-ResolutionBiggerThan '4K' '1920x1080')
+        Assert-Equal $true (Test-ResolutionBiggerThan '2560x1440' '1920x1080')
+        Assert-Equal $false (Test-ResolutionBiggerThan '2560x1440' '2560x1440')
+        Assert-Equal $false (Test-ResolutionBiggerThan '1920x1080' '3840x2160')
+        Assert-Equal $false (Test-ResolutionBiggerThan 'default' '1920x1080')
+        Assert-Equal $false (Test-ResolutionBiggerThan '' '1920x1080')
+        Assert-Equal 'monitor' (Read-TestOptions $bundled).Values.resolution
     }
 
     Test-Case 'brutalz: the MFG Unlocker menu is recorded as shown once, only with its DLL' {

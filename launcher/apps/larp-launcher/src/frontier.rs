@@ -269,6 +269,41 @@ fn resolution<'a>(
     }
 }
 
+/// brutalz: whether a size from settings.ini (`3840x2160`, or `4k` / `1440p` / `1080p`) is wider or taller than `monitor`.
+pub(crate) fn bigger_than(saved: &str, monitor: &str) -> bool {
+    let size = |t: &str| {
+        let t = t.trim().to_ascii_lowercase();
+        let t = match t.as_str() {
+            "4k" | "2160p" => "3840x2160".to_owned(),
+            "1440p" => "2560x1440".to_owned(),
+            "1080p" => "1920x1080".to_owned(),
+            "936p" => "1664x936".to_owned(),
+            "720p" => "1280x720".to_owned(),
+            _ => t,
+        };
+        let (w, h) = t.split_once('x')?;
+        Some((w.parse::<u32>().ok()?, h.parse::<u32>().ok()?))
+    };
+    matches!((size(saved), size(monitor)), (Some((sw, sh)), Some((mw, mh))) if sw > mw || sh > mh)
+}
+
+#[cfg(test)]
+#[test]
+fn brutalz_saved_4k_gives_way_to_a_smaller_monitor() {
+    assert!(bigger_than("3840x2160", "2560x1440"));
+    assert!(bigger_than("4k", "1920x1080"));
+    assert!(!bigger_than("2560x1440", "2560x1440"));
+    assert!(!bigger_than("1920x1080", "3840x2160"));
+    assert!(!bigger_than("default", "1920x1080"));
+    let game = Map::from([("resolution".to_owned(), "3840x2160".to_owned())]);
+    let seeds = game_seeds("monitor", Some("1920x1080"), &game, &Map::new());
+    assert_eq!(seeds.get("resolution").map(String::as_str), Some("1920x1080"));
+    let seeds = game_seeds("default", Some("1920x1080"), &game, &Map::new());
+    assert_eq!(seeds.get("resolution"), None);
+    let seeds = game_seeds("monitor", Some("3840x2160"), &game, &Map::new());
+    assert_eq!(seeds.get("resolution"), None);
+}
+
 pub(crate) fn game_seeds(
     choice: &str,
     screen: Option<&str>,
@@ -276,10 +311,14 @@ pub(crate) fn game_seeds(
     vars: &Map<String>,
 ) -> Map<String> {
     let mut seeds = Map::new();
+    // brutalz: following the monitor, a saved size bigger than the monitor (a settings.ini brought from a 4K PC)
+    // gives way to the monitor's, as launch.ps1 does.
     if let (_, Some(size)) = resolution(choice, screen, false)
-        && game
-            .get("resolution")
-            .is_none_or(|v| v.trim().is_empty() || v.trim().eq_ignore_ascii_case("default"))
+        && game.get("resolution").is_none_or(|v| {
+            v.trim().is_empty()
+                || v.trim().eq_ignore_ascii_case("default")
+                || (choice == "monitor" && bigger_than(v, size))
+        })
     {
         seeds.insert("resolution".into(), size.into());
     }

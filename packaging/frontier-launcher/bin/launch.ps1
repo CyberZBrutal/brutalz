@@ -301,7 +301,7 @@ $spec = [ordered]@{
     antilag2        = @('menu', '^(menu|off|on)$', 'menu, off or on')
     xess_fg         = @('off', '^(off|2|3|4)$', 'off, 2, 3 or 4')
     # this package's
-    resolution      = @('default', '^(default|monitor|[1-9][0-9]{2,4}x[1-9][0-9]{2,4})$', 'default, monitor or a size as 3440x1440')
+    resolution      = @('monitor', '^(default|monitor|[1-9][0-9]{2,4}x[1-9][0-9]{2,4})$', 'default, monitor or a size as 3440x1440')
     frame_pacing    = @('cap', '^(smooth|static|cap)$', 'cap, smooth or static')
     pacing_fps      = @('auto', '^(auto|[1-9][0-9]{1,2}(\.[0-9]+)?)$', 'auto or a number of frames a second')
     aim_vignette    = @('on', '^(on|off)$', 'on or off')
@@ -865,6 +865,14 @@ function Get-Xess {
 }
 $xess = $opt['xess_fg'] -ne 'off' -and (Get-Xess)
 
+# brutalz: whether a size from settings.ini (3840x2160, or 4k / 1440p / 1080p) is wider or taller than the monitor's.
+function Test-ResolutionBiggerThan([string]$Saved, [string]$Monitor) {
+    $alias = @{ '4k' = '3840x2160'; '2160p' = '3840x2160'; '1440p' = '2560x1440'; '1080p' = '1920x1080'; '936p' = '1664x936'; '720p' = '1280x720' }
+    $s = ([string]$Saved).Trim().ToLowerInvariant(); if ($alias.Contains($s)) { $s = $alias[$s] }
+    if ($s -notmatch '^(\d+)x(\d+)$') { return $false }; $sw, $sh = [int]$Matches[1], [int]$Matches[2]
+    if ($Monitor -notmatch '^(\d+)x(\d+)$') { return $false }
+    return ($sw -gt [int]$Matches[1] -or $sh -gt [int]$Matches[2])
+}
 # The output size. "monitor": the primary monitor's own size, in real pixels (not scaled by Windows' text size).
 $resolution = $opt['resolution']
 if ($resolution -eq 'monitor' -and $onLinux) {
@@ -888,6 +896,17 @@ if ($resolution -eq 'monitor' -and $onLinux) {
 }
 # The title's own sizes; any other (ultrawide, 16:10) is listed in place of one of its modes, as a Series X only.
 $listed = @('3840x2160', '2560x1440', '1920x1080', '1664x936', '1280x720')
+# brutalz: following the monitor, a size saved in settings.ini that is bigger than the monitor (a settings.ini
+# brought from a 4K PC) gives way to the monitor's: the game would draw pixels the screen cannot show.
+if ($opt['resolution'] -eq 'monitor' -and $resolution -in $listed) {
+    try {
+        $savedResolution = Get-GameSettingValue (Read-GameSettingsFile $gameIniPath) 'resolution'
+        if (Test-ResolutionBiggerThan $savedResolution $resolution) {
+            [void](Update-GameSettingsFile $gameIniPath { param($staged) Write-GameSettingsStaged $staged ([ordered]@{ resolution = $resolution }) -PreserveLayout })
+            Write-Host "resolution: $savedResolution in settings.ini is bigger than the monitor; set to $resolution"
+        }
+    } catch { Write-Verbose "Could not fit the resolution to the monitor ($($_.Exception.Message))" }
+}
 if ($resolution -in $listed) {
     try { Seed-GameSettings $gameIniPath ([ordered]@{ resolution = $resolution }) -ReplaceDefaultKeys @('resolution') }
     catch { Write-Verbose "Could not seed resolution ($($_.Exception.Message))" }
