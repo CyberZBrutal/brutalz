@@ -491,6 +491,17 @@ fn effective_block_value(
         ));
         return Some(0.0);
     }
+    if key == "taa" && external_upscaler_active && keep_taa && explicit == Some(0.0) {
+        // taa = 0 also takes the camera jitter away, which DLSS, FSR and
+        // XeSS need. Adapted from larp-more-better v0.8.0 (GPL-3.0-or-later).
+        static OVERRIDE: std::sync::Once = std::sync::Once::new();
+        OVERRIDE.call_once(|| {
+            tracing::warn!(
+                "settings: ignoring taa = 0 while an external temporal upscaler is active (zeroes camera jitter); set LARP_BYPASS_GAME_TAA=1 to force taa = 0"
+            );
+        });
+        return floor(key, None, title);
+    }
     if explicit.is_some() {
         return floor(key, explicit, title);
     }
@@ -2014,6 +2025,19 @@ mod tests {
         assert_eq!(scale_from_env("0.75"), Some(("0.75".to_owned(), 0.75)));
         assert_eq!(scale_from_env("0.2"), None);
         assert_eq!(scale_from_env("junk"), None);
+    }
+
+    #[test]
+    fn taa_zero_keeps_the_jitter_under_an_external_upscaler_unless_bypassed() {
+        use super::effective_block_value;
+        // An external upscaler with the title's TAA kept: taa = 0 is ignored
+        // and the title keeps its own value (nothing written).
+        assert_eq!(effective_block_value("taa", Some(0.0), true, true, Some(1.0)), None);
+        // Bypass asked (LARP_BYPASS_GAME_TAA=1), or no external upscaler: taa = 0 stays.
+        assert_eq!(effective_block_value("taa", Some(0.0), true, false, Some(1.0)), Some(0.0));
+        assert_eq!(effective_block_value("taa", Some(0.0), false, true, Some(1.0)), Some(0.0));
+        // Other values are the user's.
+        assert_eq!(effective_block_value("taa", Some(1.0), true, true, Some(1.0)), Some(1.0));
     }
 
     #[test]
