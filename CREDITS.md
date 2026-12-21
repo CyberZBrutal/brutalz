@@ -50,9 +50,15 @@ cargo test --locked --release
 cargo build --locked --release --target x86_64-pc-windows-msvc -p larp-launcher
 ```
 
+## From larp-more-better after v0.6.3
+
+From larp-more-better v0.8.0 and v0.8.1 (GPL-3.0-or-later), ported into brutalz-0.7.7: the D16_S8 depth-bias scaling
+(Beer's, `crates/larp-gpu/src/pipeline/host.rs`), the guard that keeps `taa = 0` from removing the camera jitter under
+an external upscaler (`crates/larp-hle/src/settings.rs`), and the PS5 Pro preset's texture levels.
+
 ## From VODKA
 
-[VODKA](https://github.com/skuza-oss/vodka) by skuza and contributors (GPL-3.0, also a fork of `larp`): the base of brutalz's DLSS 5 Neural Rendering, and the 25 replacement shaders of v0.7.7 in `packaging/shader-replace-vodka/`, shipped (21 unchanged, 4 with their inputs rebound) in `bin\shader-replace\`.
+[VODKA](https://github.com/skuza-oss/vodka) by skuza and contributors (GPL-3.0, also a fork of `larp`): the base of brutalz's DLSS 5 Neural Rendering, and the 25 replacement shaders of v0.7.7 in `packaging/shader-replace-vodka/`, shipped (19 unchanged, 4 with their inputs rebound, 2 with v0.9.0's local-light shadow fix, #4057 by Zedjones) in `bin\shader-replace\`.
 
 ## Third-party notices
 

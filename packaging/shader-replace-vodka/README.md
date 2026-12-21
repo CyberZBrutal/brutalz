@@ -4,6 +4,11 @@
 The package ships the `.dxil` files in `bin\shader-replace\`, where `shader_replace = auto` finds them. `shader_replace = off` in options.ini goes back to the translated shaders.
 
 - `*.dxil`: unchanged from `shader-replace\` in VODKA's official `vodka-win64.zip` v0.7.7, except the four marked * below.
+- `b1eb5db361c10621` and `c07823591d4c66c0` (marked ** below) take VODKA's fix from v0.9.0 (`951bb66`, #4057 by Zedjones):
+  the nine local-light shadow samples are averaged (divided by 9) before packing, which ends the 8x8 blocks in ray-traced
+  local-light shadows and the denoiser's blowups. Their `src/` is VODKA's file at `951bb66`, compiled with
+  `dxc -T cs_6_6 -E main -HV 2021 -O3 -Qstrip_reflect` (dxc 1.8.2502.11, which gives the v0.7.7 binaries byte for byte
+  from the v0.7.7 sources).
 - `src/`: their HLSL, except for those four unchanged from `shaders/replace/` at VODKA's tag `v0.7.7`. How they are written and compiled: that folder's README.md.
 
 The four marked * are VODKA's programs with their inputs rebound: VODKA hands them their constants, tables and views one way, brutalz another. Their code is otherwise VODKA's. They are compiled from `src/` with `dxc -T cs_6_6 -E main -HV 2021 -O3 -Qstrip_reflect`, and each has a `.promo` file that says which constants and views its registers are. If brutalz's own translation of the program does not have the same ones, the replacement is refused and the translation runs.
@@ -28,9 +33,9 @@ Of the rest, only programs whose inputs (user data and samplers) are laid out th
 | `940c2635dc1312f4.compute` * | Screen-space radiance probe GI sampling, translucent tiles |
 | `a10179ab7eda0dc3.compute` | CS_TransmissionVolumetrics_VolumePortalsOnly |
 | `a25ed0e3d4d521ba.compute` | CS_ProjectionIteration |
-| `b1eb5db361c10621.compute` | (not named in the source) |
+| `b1eb5db361c10621.compute` ** | (not named in the source; local-light shadows) |
 | `b8f3f7979d6bbc50.compute` | CS_WriteRasterClassificationResults_71bbdf9d_Wrapped |
-| `c07823591d4c66c0.compute` | (not named in the source) |
+| `c07823591d4c66c0.compute` ** | (not named in the source; local-light shadows) |
 | `c3f65a5eb6b8cbb3.pixel` | (not named in the source) |
 | `d3c330847c597f3c.compute` | CS_ClassifyTilesOptimised_v2 |
 | `d72397c79be4bd1a.compute` | CS_CombineFacingCountWithNearPlaneContribution_neither_BoundsCheck |

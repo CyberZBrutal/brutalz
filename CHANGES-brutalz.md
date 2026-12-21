@@ -2,6 +2,26 @@
 
 Base: larp-more-better v0.6.3 (`af6892c`, engine `e605cbd`), unchanged apart from what is listed here.
 
+## brutalz-0.7.7 (2026-12-21)
+
+- Headlight shadows no longer ripple. The title's 16-bit depth with stencil is hosted as D24_UNORM_S8_UINT, so one
+  step of its depth bias is 256 steps on the PC; the bias now scales with the format (Beer's D16_S8 depth-bias scaling,
+  from larp-more-better v0.8.1). `LARP_D16_BIAS=0` keeps the title's bias.
+- Ray-traced shadows of local lights: the two VODKA shaders brutalz ships for them added the nine shadow samples
+  without averaging them, which made 8x8 blocks and the denoiser's blowups. They now divide by 9 (VODKA v0.9.0's fix,
+  #4057 by Zedjones).
+- `taa = 0` is ignored while DLSS, FSR or XeSS upscales: it also took away the camera jitter those need (from
+  larp-more-better v0.8.0). `LARP_BYPASS_GAME_TAA=1` still forces it.
+- PS5 Pro preset: sharper textures, as in larp-more-better v0.8.1. Texture streaming high (was medium), people and
+  their props ultra (was high, below the game's own ultra), weapons high (was medium), in launcher.cmd's preset and in
+  larp-launcher.exe's signed v0.6 plan (signed again with brutalz's key).
+- Measured on an RTX 4090 at 4K native DLSS, fast-drive (VIrage), against 0.7.6's code: the same speed and smoothness
+  (40.8 fps, 1% low 33.4 with all changes; the shadow shaders 40.0 vs 40.3 fps over three runs each; the PS5 Pro
+  textures 34.9 fps both and the same card memory with the card held to about 16 GB).
+- Tried and left out, as they did not help here: Reflex's simulation ending at the first heap flip (no change in
+  latency), and larp-more-better v0.8.1's repair of incomplete streamed textures (the case never came up in about 600
+  runs, even with the card held to 12 GB, and stutters went from 3.5 to 6.8).
+
 ## brutalz-0.7.6 (2026-12-20)
 
 - launcher.cmd: a preset picked by itself no longer goes above the monitor. On a fresh install, cards with up to
