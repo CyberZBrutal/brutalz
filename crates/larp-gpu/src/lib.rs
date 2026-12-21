@@ -95,6 +95,7 @@ pub mod descriptor;
 pub mod device;
 mod draw;
 pub use draw::set_defer_heap_pass;
+mod passhelp;
 mod perf_flags;
 pub use perf_flags::opt_fence_wait;
 pub mod dxgi;

@@ -3033,6 +3033,12 @@ impl WatchIndex {
     }
 }
 
+/// The once-per-frame pass' looks at its slots, for the threads that wait
+/// for it ([`State::heap_buffers`]), and how many a thread takes at a time.
+static HEAP_PASS_BOARD: crate::passhelp::Board = crate::passhelp::Board::new();
+#[cfg(not(feature = "diagnostics"))]
+const HEAP_PASS_BLOCK: usize = 32;
+
 /// Env var gate for optimized once-per-frame `heap_buffers` pass (default: on).
 fn fast_heap_pass() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -6147,7 +6153,17 @@ impl State {
             if DEFER_HEAP_PASS.with(|d| d.get()) && last != u64::MAX && frame <= last.saturating_add(1) {
                 return Some(gpu);
             }
-            let _serial = DONE_PASS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+            let _serial = match DONE_PASS_LOCK.try_lock() {
+                Ok(free) => free,
+                Err(_) => {
+                    // Another recording thread is at the pass: help it, then
+                    // wait for its end.
+                    if crate::passhelp::on() {
+                        HEAP_PASS_BOARD.help(|| DONE_FRAME.load(Ordering::Acquire) == frame);
+                    }
+                    DONE_PASS_LOCK.lock().unwrap_or_else(|e| e.into_inner())
+                }
+            };
             if DONE_FRAME.load(Ordering::Acquire) == frame {
                 return Some(gpu);
             }
@@ -6201,7 +6217,20 @@ impl State {
         }
         let picks: &mut Picks = kept.get_or_insert_with(Default::default);
         let (slots, named) = Self::heap_buffer_slots(host, picks, fast);
-        Self::refresh_heap_buffer_picks(heap, host, picks, &slots, named, fast);
+        // Shared only where others may wait: under `heap_buffers`' own lock.
+        #[cfg(not(feature = "diagnostics"))]
+        let shared = fast
+            && slots.len() >= 2 * HEAP_PASS_BLOCK
+            && matches!(done_gate, Some((_, u64::MAX)))
+            && crate::passhelp::on();
+        #[cfg(feature = "diagnostics")]
+        let shared = false;
+        if shared {
+            #[cfg(not(feature = "diagnostics"))]
+            Self::refresh_heap_buffer_picks_shared(heap, host, picks, &slots);
+        } else {
+            Self::refresh_heap_buffer_picks(heap, host, picks, &slots, named, fast);
+        }
         // Per host copy, the span its picked views cover ([`Picks`]' own).
         let views = picks.views;
         let (spans_len, bytes): (usize, u64) = if fast {
@@ -6412,6 +6441,52 @@ impl State {
             count.fetch_add(n, Ordering::Relaxed);
         }
         (slots, named)
+    }
+
+    /// [`State::refresh_heap_buffer_picks`] with the looks at the slots shared
+    /// with the recording threads that wait for the pass (`crate::passhelp`).
+    /// A look makes the slot's view and finds its host copy as a draw on any
+    /// recording thread does (`HostHeap::mirror`), and reads nothing of
+    /// `picks`; what the looks found goes into `picks` here, in the slots'
+    /// order.
+    #[cfg(not(feature = "diagnostics"))]
+    #[inline(never)]
+    fn refresh_heap_buffer_picks_shared(
+        heap: &crate::descriptor::Heap, host: &crate::descriptor::host::HostHeap, picks: &mut Picks, slots: &[u32],
+    ) {
+        type Looked = Vec<(usize, Vec<Option<Picked>>)>;
+        static GONE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+        let blocks: std::sync::Mutex<Looked> =
+            std::sync::Mutex::new(Vec::with_capacity(slots.len().div_ceil(HEAP_PASS_BLOCK)));
+        let handles: Vec<(u32, Option<u64>)> = slots.iter().map(|&index| (index, heap.handle(index))).collect();
+        HEAP_PASS_BOARD.share(handles.len(), HEAP_PASS_BLOCK, &|range| {
+            let from = range.start;
+            let looked: Vec<Option<Picked>> = handles[range]
+                .iter()
+                .map(|&(index, handle)| {
+                    let handle = handle?;
+                    let view = host.mirror(index, handle, true)?;
+                    let (found, watch) = crate::descriptor::host::buffer_copy_watched(&view)?;
+                    let copy = found.map(|((shadow, address, len), _)| (shadow.shared(), address, address + len));
+                    Some(Picked { copy, watch, entry: crate::descriptor::entry_at(handle) })
+                })
+                .collect();
+            blocks.lock().unwrap_or_else(|e| e.into_inner()).push((from, looked));
+        });
+        let mut blocks = blocks.into_inner().unwrap_or_else(|e| e.into_inner());
+        blocks.sort_unstable_by_key(|b| b.0);
+        for (from, looked) in blocks {
+            for (&index, now) in slots[from..].iter().zip(looked) {
+                picks.replace(index, now);
+            }
+        }
+        if !GONE.load(Ordering::Relaxed)
+            && let Some(why) = crate::descriptor::host::device_removed()
+        {
+            GONE.store(true, Ordering::Relaxed);
+            tracing::error!(why, slots = slots.len(), "host device: removed while buffer views of the heap were made");
+            crate::host::log_removal_context();
+        }
     }
 
     #[inline(never)]
