@@ -6156,10 +6156,13 @@ impl State {
             let _serial = match DONE_PASS_LOCK.try_lock() {
                 Ok(free) => free,
                 Err(_) => {
-                    // Another recording thread is at the pass: help it, then
-                    // wait for its end.
-                    if crate::passhelp::on() {
-                        HEAP_PASS_BOARD.help(|| DONE_FRAME.load(Ordering::Acquire) == frame);
+                    // Another recording thread is at the pass: help it. The
+                    // frame is done for this thread once every slot shows
+                    // its view, before the other has kept what it found.
+                    if crate::passhelp::on()
+                        && HEAP_PASS_BOARD.help(|| DONE_FRAME.load(Ordering::Acquire) == frame)
+                    {
+                        return Some(gpu);
                     }
                     DONE_PASS_LOCK.lock().unwrap_or_else(|e| e.into_inner())
                 }
@@ -6227,7 +6230,14 @@ impl State {
         let shared = false;
         if shared {
             #[cfg(not(feature = "diagnostics"))]
-            Self::refresh_heap_buffer_picks_shared(heap, host, picks, &slots);
+            Self::refresh_heap_buffer_picks_shared(heap, host, picks, &slots, || {
+                // Every changed slot shows its view: the threads that wait
+                // may record. The refreshes that follow go into this list,
+                // whose place among theirs is the title's either way.
+                if let Some((d, _)) = done_gate {
+                    d.store(frame, Ordering::Release);
+                }
+            });
         } else {
             Self::refresh_heap_buffer_picks(heap, host, picks, &slots, named, fast);
         }
@@ -6448,11 +6458,12 @@ impl State {
     /// A look makes the slot's view and finds its host copy as a draw on any
     /// recording thread does (`HostHeap::mirror`), and reads nothing of
     /// `picks`; what the looks found goes into `picks` here, in the slots'
-    /// order.
+    /// order. `shown` is called once every slot shows its view, before that.
     #[cfg(not(feature = "diagnostics"))]
     #[inline(never)]
     fn refresh_heap_buffer_picks_shared(
         heap: &crate::descriptor::Heap, host: &crate::descriptor::host::HostHeap, picks: &mut Picks, slots: &[u32],
+        shown: impl FnOnce(),
     ) {
         type Looked = Vec<(usize, Vec<Option<Picked>>)>;
         static GONE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -6473,6 +6484,7 @@ impl State {
                 .collect();
             blocks.lock().unwrap_or_else(|e| e.into_inner()).push((from, looked));
         });
+        shown();
         let mut blocks = blocks.into_inner().unwrap_or_else(|e| e.into_inner());
         blocks.sort_unstable_by_key(|b| b.0);
         for (from, looked) in blocks {

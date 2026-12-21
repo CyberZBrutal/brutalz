@@ -105,22 +105,23 @@ impl Board {
         assert!(!work.failed.load(Ordering::Relaxed), "a block of the shared pass panicked");
     }
 
-    /// For a thread about to wait for the sharer: takes blocks of its work,
-    /// until none is left or none came up in [`LOOK`], or `over` says there
-    /// is nothing to wait for.
-    pub(crate) fn help(&self, over: impl Fn() -> bool) {
-        let began = Instant::now();
-        while !over() {
-            if let Some(work) = self.now() {
-                if work.left() {
-                    work.take();
-                }
-                return;
+    /// For a thread about to wait for the sharer: takes blocks of its work
+    /// while there are any, then looks on for [`LOOK`] whether `over` says
+    /// that there is nothing to wait for any more. Whether it said so: if
+    /// not, the caller waits as it would without help.
+    pub(crate) fn help(&self, over: impl Fn() -> bool) -> bool {
+        let mut began = Instant::now();
+        loop {
+            if over() {
+                return true;
             }
-            if began.elapsed() >= LOOK {
-                return;
+            if self.now().is_some_and(|work| work.left() && work.take()) {
+                began = Instant::now();
+            } else if began.elapsed() >= LOOK {
+                return false;
+            } else {
+                std::hint::spin_loop();
             }
-            std::hint::spin_loop();
         }
     }
 }
@@ -151,7 +152,7 @@ mod tests {
             let over = AtomicBool::new(false);
             std::thread::scope(|s| {
                 for _ in 0..helpers {
-                    s.spawn(|| while !over.load(Ordering::Relaxed) { board.help(|| over.load(Ordering::Relaxed)) });
+                    s.spawn(|| while !board.help(|| over.load(Ordering::Relaxed)) {});
                 }
                 for round in 1..=40 {
                     board.share(counts.len(), 32, &|r| for c in &counts[r] { c.fetch_add(1, Ordering::Relaxed); });
@@ -169,9 +170,9 @@ mod tests {
         let board = Board::new();
         board.share(0, 32, &|_| panic!("no item"));
         let began = Instant::now();
-        board.help(|| false);
+        assert!(!board.help(|| false));
         assert!(began.elapsed() < Duration::from_secs(1));
-        board.help(|| true);
+        assert!(board.help(|| true));
     }
 
     #[test]
