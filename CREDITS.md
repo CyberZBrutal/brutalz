@@ -60,6 +60,24 @@ an external upscaler (`crates/larp-hle/src/settings.rs`), and the PS5 Pro preset
 
 [VODKA](https://github.com/skuza-oss/vodka) by skuza and contributors (GPL-3.0, also a fork of `larp`): the base of brutalz's DLSS 5 Neural Rendering, and the 25 replacement shaders of v0.7.7 in `packaging/shader-replace-vodka/`, shipped (19 unchanged, 4 with their inputs rebound, 2 with v0.9.0's local-light shadow fix, #4057 by Zedjones) in `bin\shader-replace\`.
 
+Fixes of VODKA v0.9.0 ported or adapted into brutalz, with the people it names for them:
+
+| Fix | From | Where |
+|---|---|---|
+| Lighting Part C waits for Part A1 (flickering shadows) | #3666, larp-more-better #245: @iPixzl, @ZakME | `apps/larp/src/subrender.rs` |
+| Reflection lighting waits for its shared table (glass flicker at night) | #5123: @Baboi2 | `apps/larp/src/subrender.rs` |
+| Barrier before distant window draws | #4360: @BUZZARDGTA, @Obuk0 | `crates/larp-gpu/src/barriers.rs`, `draw.rs` |
+| Road material gradients (specks under headlights) | #1566: @rison1337 | `crates/larp-shader/src/emit/bitcode/opt/road.rs` |
+| Hair colour tables read at recording (grey hair at 30 fps) | #1881, #4932: @sanleesam, @pedrovl97-netizen, @fromthemoonx, @1tsethan | `crates/larp-gpu/src/hairtables.rs` |
+| Material masks' specular decode | #4684: @fromthemoonx | `packaging/shader-replace-vodka/` |
+| Water in Ray Reconstruction's guides | VODKA, after larp-more-better | `crates/larp-gpu/src/rrwater.rs`, `rrdecode.rs` |
+| Faint fades hidden until their variant is made | recompdev/tequila e3a51c1, e39ba54 | `crates/larp-gpu/src/draw.rs` |
+| Raw mouse input taken back from overlays | #4069: @Gaetarra | `crates/larp-hle/src/modules/gameinput/rawowner.rs` |
+| Global illumination after Ultra; ray-traced local shadows at start | #5185, #5188, #5189: @man4red | `apps/larp/src/hooks.rs`, `crates/larp-game/` |
+| One thread at a time for a pipeline's first bind (NVIDIA driver crash) | #2656: HombaGay420 | `crates/larp-gpu/src/pipeline/host.rs` |
+| Texture release after the flag 0x40 assertion | #4312: @smasimar | `apps/larp/src/mips.rs` |
+| Null task queue handles; stale memory reservations | #5061: @Nik1313132; larp-more-better v0.8.0 | `crates/larp-hle/src/modules/xasync.rs`, `xmem.rs` |
+
 ## Third-party notices
 
 See [`LICENSE`](LICENSE) for the `GPL-3.0-or-later` license text and [`packaging/frontier-launcher/THIRD-PARTY.txt`](packaging/frontier-launcher/THIRD-PARTY.txt) for unmodified redistributable runtime libraries, statically linked open-source libraries (`libdeflate` 1.27 under `MIT`, `libopus` 1.5.2 under `BSD-3-Clause`) and `RenoDX` (`MIT`, Carlos Lopez / `clshortfuse` and contributors).
