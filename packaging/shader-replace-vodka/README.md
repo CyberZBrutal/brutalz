@@ -11,6 +11,9 @@ The package ships the `.dxil` files in `bin\shader-replace\`, where `shader_repl
   from the v0.7.7 sources).
 - `src/`: their HLSL, except for those four unchanged from `shaders/replace/` at VODKA's tag `v0.7.7`. How they are written and compiled: that folder's README.md.
 
+- `f0c91b4d2578f5bf` also takes VODKA's fix from v0.9.0 (`02b49c4`, #4684 by fromthemoonx): the title decodes the specular
+  colour as x² (2 - x²); v0.7.7's program had x² (2 - x).
+
 The four marked * are VODKA's programs with their inputs rebound: VODKA hands them their constants, tables and views one way, brutalz another. Their code is otherwise VODKA's. They are compiled from `src/` with `dxc -T cs_6_6 -E main -HV 2021 -O3 -Qstrip_reflect`, and each has a `.promo` file that says which constants and views its registers are. If brutalz's own translation of the program does not have the same ones, the replacement is refused and the translation runs.
 
 Of the rest, only programs whose inputs (user data and samplers) are laid out the same in both engines are here. Left out: 48 programs whose inputs differ, 12 ray tracing ones (no fps gain measured), and the ray-tile sorts `a1bf269d5b19f025` and `b1317a69b11072be`, which larp-more-better v0.6.3 fixed natively for black sky bars on RTX 20, 30 and 40.
