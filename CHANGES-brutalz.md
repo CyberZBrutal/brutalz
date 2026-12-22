@@ -2,6 +2,34 @@
 
 Base: larp-more-better v0.6.3 (`af6892c`, engine `e605cbd`), unchanged apart from what is listed here.
 
+## brutalz-0.8.0 (not released)
+
+Fixes from VODKA v0.9.0 that brutalz was missing (who made each: `CREDITS.md`). None changes the shader cache but for the
+one road program: its other 25,000 translations stay as they are.
+
+- Lights and reflections at night: in the four-way lighting split Part C now waits for Part A1 (flickering shadows;
+  `LARP_LIGHTING_A1_SYNC=0` turns it off), and the reflection lighting waits for the table it shares with Part A2
+  (building glass flickered).
+- Reflections and materials: `f0c91b4d2578f5bf`, taken from VODKA v0.7.7, decoded the specular colour as x^2 (2 - x)
+  where the title has x^2 (2 - x^2).
+- Distant windows could stay white or flash at night: a barrier before their indirect draws (`LARP_WINDOW_FENCE=0`).
+- Asphalt no longer flashes with single dark pixels under headlights: the road's normals get gradients from where their
+  coordinates join.
+- Water with DLSS Ray Reconstruction: its surface joins the guides, so what it reflects is cleaned as a reflection
+  (`LARP_RR_WATER=0`). In a night scene by a bridge the reflections flickered 7 to 9% less (two pairs of captures).
+- Hair colours are read when the copy is recorded: hair could flash grey with the game held at 30 fps.
+- Characters and distant models at the faint end of a fade no longer flash in whole while their pipeline is made.
+- Mouse: the raw input is taken back after an overlay (NVIDIA's, for one) took it.
+- Stability: a pipeline's first bind runs on one thread at a time (a crash inside NVIDIA's driver,
+  `LARP_PSO_FIRST_BIND_LOCK=0`); ray-traced local shadows change at the next start; a texture release goes on after the
+  title's flag 0x40 assertion; null task queue handles; stale memory reservations.
+- Measured on an RTX 4090 and i9-14900K at 4K native DLSS, fast-drive (VIrage), three runs each, 0.7.9 / this: 40.2 /
+  40.3 fps, 1% low 33.0 / 33.0, frames 30% over their neighbours 5.0 / 8.3 a run, latency 42.9 / 42.8 ms. With the game
+  held to six cores of the i9 at 1080p: 40.2 / 40.0 fps, 1% low 29.0 / 30.1, 52 / 33 such frames.
+- Left out: VODKA's frame pacer (fewer long frames than without it there, but 3 ms more latency and still more of them
+  than here), its fix for global illumination after Ultra (RT Ultra's own guards hook the same function), and the
+  lighting split's wait for Part A2 (`LARP_LIGHTING_3WAY_SYNC=past46`: more stutters on six cores).
+
 ## brutalz-0.7.9 (2026-12-22)
 
 - F10: Upscale Quality works while DLSS Ray Reconstruction is on, as the PS5 Pro and High End PC presets set it.
