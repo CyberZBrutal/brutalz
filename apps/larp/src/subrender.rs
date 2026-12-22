@@ -940,6 +940,42 @@ fn segment_bound_stops_at_a_wrapped_sentinel() {
 
 #[cfg(test)]
 #[test]
+fn part_c_waits_for_part_a1_and_no_longer() {
+    use std::time::Duration;
+    // The one test that touches the lighting split's sync state.
+    let ready = || PART_A1_DONE_FAST.load(Ordering::Acquire);
+    // A set without an A1 never waits, with no time at all to do it.
+    TLS_LIGHT_EPOCH.with(|c| c.set(light_sync_reset(0)));
+    assert!(ready() && light_wait_part_a1(Duration::ZERO));
+    // An A1 a worker took holds C past the cap, until it signals.
+    let epoch = light_sync_reset(12);
+    light_claim_part_a1();
+    let c = std::thread::spawn(move || {
+        TLS_LIGHT_EPOCH.with(|c| c.set(epoch));
+        (light_wait_part_a1(Duration::from_millis(1)), PART_A1_DONE_FAST.load(Ordering::Acquire))
+    });
+    std::thread::sleep(Duration::from_millis(30));
+    assert!(!c.is_finished());
+    light_signal_part_a1_done();
+    assert_eq!(c.join().unwrap(), (true, true));
+    // One that nobody takes ends the wait at the cap.
+    TLS_LIGHT_EPOCH.with(|c| c.set(light_sync_reset(12)));
+    assert!(!light_wait_part_a1(Duration::from_millis(5)));
+    // A wait of an older set does not hold.
+    light_sync_reset(12);
+    assert!(light_wait_part_a1(Duration::from_secs(60)));
+    light_signal_part_a1_done();
+}
+
+#[cfg(test)]
+#[test]
+fn the_reflection_lighting_call_reaches_its_target() {
+    let rel = i32::from_le_bytes(AT_62EB_OLD[1..].try_into().unwrap()) as isize;
+    assert_eq!(0x015B_62EB_isize + 5 + rel, REFLECTION_LIGHTING_RVA as isize);
+}
+
+#[cfg(test)]
+#[test]
 fn four_way_lighting_runs_the_producer_first_when_both_tasks_are_queued() {
     let mut tasks = [13, 22, 17, 12, 93];
     order_lighting_producer(&mut tasks, 12, 22);
@@ -957,6 +993,8 @@ fn four_way_lighting_runs_the_producer_first_when_both_tasks_are_queued() {
 thread_local! {
     static TLS_DYN_HOISTED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static TLS_B_BLOCKED_US: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    /// How long the Part C on this thread waited for Part A1.
+    static TLS_C_BLOCKED_US: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
 fn lpt_dynamic_pop_enabled() -> bool {
@@ -1331,6 +1369,16 @@ extern "system" fn lpt_lock_and_wake(mutex: usize) -> usize {
                         order_lighting_producer(&mut out[..count], a2, b);
                     }
                 }
+                // C waits for A1's exit: never start it ahead of an A1 in the same wave.
+                let a1_phase = LIGHT_A1_PHASE.load(Ordering::Acquire);
+                if a1_phase != 0 {
+                    let of = |wanted: usize| {
+                        tasks[..count].iter().map(|t| t.0).find(|&task| (task as *const usize).read() == wanted)
+                    };
+                    if let (Some(a1), Some(c)) = (of(a1_phase), of((&raw const PART_C_PHASE) as usize)) {
+                        order_lighting_producer(&mut out[..count], a1, c);
+                    }
+                }
                 grant_initial_credits(&ACTIVE_DYN_HOISTED, &INITIAL_HOISTS, initial as u32, credit_tracking);
 
                 for j in 0..count {
@@ -1503,6 +1551,9 @@ extern "system" fn lpt_worker_lock_and_pick(mutex: usize) -> usize {
         let mut bound = 0u32;
         let mut segment_end = (slot0 + count) & 127;
         let (mut a2_pick, mut b_pick) = (None, None);
+        let c = (&raw const PART_C_PHASE) as usize;
+        let a1 = LIGHT_A1_PHASE.load(Ordering::Acquire);
+        let (mut a1_pick, mut c_pick) = (None, None);
         for j in 1..count {
             let ptr = ring.add((read_idx + 1 + j) & 127).read();
             if ptr == 0 {
@@ -1516,6 +1567,10 @@ extern "system" fn lpt_worker_lock_and_pick(mutex: usize) -> usize {
                 if favor_a2 {
                     if phase == a2 { a2_pick = Some((j, w)); }
                     if phase == b { b_pick = Some(j); }
+                }
+                if a1 != 0 {
+                    if phase == a1 { a1_pick = Some((j, w)); }
+                    if phase == c { c_pick = Some(j); }
                 }
                 if w > best_w {
                     best_w = w;
@@ -1542,6 +1597,15 @@ extern "system" fn lpt_worker_lock_and_pick(mutex: usize) -> usize {
             }
         } else if favor_a2 && head_ready && head_phase == a2 && b_pick == Some(best_j) {
             return res;
+        }
+        // Nor is C started ahead of an A1 still queued.
+        if best_j > 0 && c_pick == Some(best_j) {
+            if a1 != 0 && head_ready && head_phase == a1 {
+                return res;
+            }
+            if let Some((a1_j, _)) = a1_pick {
+                best_j = a1_j;
+            }
         }
         let should_hoist = best_j > 0
             && (prioritize_producer || !head_ready || (best_w >= DYN_HEAVY_US && best_w > head_w));
@@ -1769,9 +1833,18 @@ static PAST_46_FAST: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBo
 static PAST_47_FAST: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 static PART_A_DONE_FAST: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 static PART_B_DONE_FAST: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+/// Part A1 (four-way) has left the title, epilog included. Stays true in a
+/// set that has no A1 or does not wait for it (`LARP_LIGHTING_A1_SYNC=0`).
+static PART_A1_DONE_FAST: AtomicBool = AtomicBool::new(true);
 // (epoch, past_46, past_47, part_a_done, part_b_done)
 static LIGHT_SYNC: (std::sync::Mutex<(u64, bool, bool, bool, bool)>, std::sync::Condvar) =
     (std::sync::Mutex::new((0, true, true, true, true)), std::sync::Condvar::new());
+/// The phase object that runs as Part A1 while Part C waits for its exit; 0
+/// once a worker has taken it, and in a set without that wait.
+static LIGHT_A1_PHASE: AtomicUsize = AtomicUsize::new(0);
+/// The longest Part C waits for a Part A1 that no worker has taken.
+const A1_WAIT_CAP: std::time::Duration = std::time::Duration::from_millis(100);
+static A1_WAIT_TIMEOUTS: AtomicU64 = AtomicU64::new(0);
 
 static ORIG_FREE_PHASE: AtomicUsize = AtomicUsize::new(0);
 static ORIG_MARKER_369A50: AtomicUsize = AtomicUsize::new(0);
@@ -1826,7 +1899,10 @@ unsafe fn read_tls_base() -> usize {
     }
 }
 
-fn light_sync_reset() -> u64 {
+/// Starts a split set's sync state. `a1`: the phase object that runs as
+/// Part A1 if Part C must not overtake it (four-way with
+/// `LARP_LIGHTING_A1_SYNC`), else 0.
+fn light_sync_reset(a1: usize) -> u64 {
     let mut g = LIGHT_SYNC.0.lock().unwrap_or_else(|e| e.into_inner());
     g.0 = g.0.wrapping_add(1);
     g.1 = false;
@@ -1839,7 +1915,88 @@ fn light_sync_reset() -> u64 {
     PAST_47_FAST.store(false, Ordering::Release);
     PART_A_DONE_FAST.store(false, Ordering::Release);
     PART_B_DONE_FAST.store(false, Ordering::Release);
+    LIGHT_A1_PHASE.store(a1, Ordering::Release);
+    PART_A1_DONE_FAST.store(a1 == 0, Ordering::Release);
     epoch
+}
+
+/// `LARP_LIGHTING_A1_SYNC` (on unless `0`): in the four-way split Part C
+/// starts after Part A1 has left the title.
+fn lighting_a1_sync_enabled() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| {
+        !matches!(
+            std::env::var("LARP_LIGHTING_A1_SYNC").ok().as_deref().map(str::trim),
+            Some("0" | "false" | "off" | "no")
+        )
+    })
+}
+
+/// A worker is about to run Part A1. From here Part C's wait for it has no
+/// cap: an A1 that is slow or preempted still unlocks the render targets,
+/// and C must not lock them under it.
+fn light_claim_part_a1() {
+    if PART_A1_DONE_FAST.load(Ordering::Acquire) {
+        return;
+    }
+    let _g = LIGHT_SYNC.0.lock().unwrap_or_else(|e| e.into_inner());
+    LIGHT_A1_PHASE.store(0, Ordering::Release);
+}
+
+/// Part A1 left `lpt_exec_task`: its depth copy, `UnlockRT` and epilog are
+/// done, so Part C may take the render target lock.
+fn light_signal_part_a1_done() {
+    if PART_A1_DONE_FAST.load(Ordering::Acquire) {
+        return;
+    }
+    let _g = LIGHT_SYNC.0.lock().unwrap_or_else(|e| e.into_inner());
+    PART_A1_DONE_FAST.store(true, Ordering::Release);
+    LIGHT_SYNC.1.notify_all();
+}
+
+/// Holds Part C until Part A1 has left the title. A1 unlocks the render
+/// targets (`0x15b511b`) that C locks again right after this wait
+/// (`0x15b63b4`), and both go through the title's shared lock state: a C
+/// that overtook A1 showed as flickering shadows. An A1 a worker has taken
+/// is waited for without a limit; only one nobody has taken stops holding C
+/// after `cap`, so a set whose A1 never reaches a worker costs a late frame
+/// and no hang. Returns false on that timeout.
+/// From VODKA v0.9.0, after its #3666 and larp-more-better #245 (iPixzl, ZakME).
+fn light_wait_part_a1(cap: std::time::Duration) -> bool {
+    if PART_A1_DONE_FAST.load(Ordering::Acquire) {
+        return true;
+    }
+    let start = std::time::Instant::now();
+    let my_epoch = TLS_LIGHT_EPOCH.with(|c| c.get());
+    let mut in_time = true;
+    let mut g = LIGHT_SYNC.0.lock().unwrap_or_else(|e| e.into_inner());
+    while g.0 == my_epoch && !PART_A1_DONE_FAST.load(Ordering::Acquire) {
+        if LIGHT_A1_PHASE.load(Ordering::Acquire) == 0 {
+            g = LIGHT_SYNC.1.wait(g).unwrap_or_else(|e| e.into_inner());
+            continue;
+        }
+        let Some(left) = cap.checked_sub(start.elapsed()).filter(|left| !left.is_zero()) else {
+            in_time = false;
+            break;
+        };
+        g = LIGHT_SYNC.1.wait_timeout(g, left).unwrap_or_else(|e| e.into_inner()).0;
+    }
+    drop(g);
+    if !in_time {
+        let n = A1_WAIT_TIMEOUTS.fetch_add(1, Ordering::Relaxed) + 1;
+        if n == 1 || (n >= 64 && n.is_power_of_two()) {
+            tracing::warn!(
+                "lighting split: Part C went on after {} ms, no worker had taken Part A1 (timeouts={n})",
+                cap.as_millis()
+            );
+        }
+    }
+    let waited = start.elapsed().as_micros() as u64;
+    TLS_C_BLOCKED_US.with(|wait| wait.set(wait.get().saturating_add(waited)));
+    if lighting_prof_enabled() {
+        LIGHT_PROF_C_WAIT_US.fetch_add(waited, Ordering::Relaxed);
+    }
+    in_time
 }
 
 fn light_signal_past_46() {
@@ -2152,7 +2309,7 @@ fn inject_lighting_split(list: usize, base: usize) -> (bool, bool, bool) {
         write_ptr.write(((write_idx + add_n) % 128) as u32);
         count_ptr.write((count + add_n) as u32);
 
-        light_sync_reset();
+        light_sync_reset(if want_4way && lighting_a1_sync_enabled() { src_phase } else { 0 });
         (true, want_3way, want_4way)
     }
 }
@@ -2428,6 +2585,7 @@ extern "C" fn on_light_at_63b4() -> usize {
     }
     if role == 3 {
         light_wait_part_c();
+        light_wait_part_a1(A1_WAIT_CAP);
     }
     0
 }
@@ -2528,6 +2686,30 @@ extern "system" fn light_at_49b(a: usize, b: usize, c: usize, d: usize) -> u64 {
     }
     result
 }
+
+/// Replaces `0x15b62eb: call 0x359a320`, which lights the reflection rays.
+/// It takes no arguments and the title ignores what it returns.
+///
+/// The first bind of a global block in a frame runs the block's setter on the
+/// binding thread's context. For block 0x2f the title makes that bind at
+/// `0x358f643` (called from `0x15b5723`, Part A / A2), long before Part B's
+/// first one in `0x359a320`. Part B's wait at `0x15b6207` keeps that order
+/// only with a mirror on screen: `0x15b61f4` jumps past it otherwise. The
+/// setter then could run in the middle of Part B's pass and replace the views
+/// bound there: building glass flickered at night. Part A / A2 signals
+/// `PAST_46` after its bind, or when it exits.
+/// From VODKA v0.9.0 (its #5123; @Baboi2 traced the cause).
+extern "system" fn light_at_62eb() -> u64 {
+    if TLS_LIGHT_ROLE.with(|c| c.get()) == 2 {
+        light_wait_past_46();
+    }
+    // SAFETY: the byte-verified target of the call this replaces.
+    let f: extern "system" fn() -> u64 = unsafe { std::mem::transmute(LPT_BASE.load(Ordering::Relaxed) + REFLECTION_LIGHTING_RVA) };
+    f()
+}
+
+const REFLECTION_LIGHTING_RVA: usize = 0x0359_A320;
+const AT_62EB_OLD: [u8; 5] = [0xE8, 0x30, 0x40, 0xFE, 0x01];
 
 /// Replaces `0x15b644a: call 0x369a50` (`Marker 0x4e`). In 2-way mode, Part B
 /// waits for `PART_A_DONE`; in 3-way mode, Part C syncs at `0x15b63b4` via
@@ -2847,6 +3029,10 @@ extern "system" fn lpt_exec_task(task: usize, gctx: usize, async_ctx: usize) -> 
     }
     if light_kind == 2 {
         TLS_B_BLOCKED_US.with(|wait| wait.set(0));
+    } else if light_kind == 3 {
+        TLS_C_BLOCKED_US.with(|wait| wait.set(0));
+    } else if light_kind == 1 && is_4way {
+        light_claim_part_a1();
     }
 
     // SAFETY: `base + 0x43c4370` is `subrender_exec_task`.
@@ -2861,6 +3047,9 @@ extern "system" fn lpt_exec_task(task: usize, gctx: usize, async_ctx: usize) -> 
         if let Some(slot) = ema_slot {
             let elapsed = if is_4way && light_kind == 2 && a2_first_enabled() {
                 dt.saturating_sub(TLS_B_BLOCKED_US.with(std::cell::Cell::get))
+            } else if light_kind == 3 {
+                // Its wait is not work: counted, it would hoist C further ahead of A1.
+                dt.saturating_sub(TLS_C_BLOCKED_US.with(std::cell::Cell::get))
             } else {
                 dt
             };
@@ -2872,6 +3061,8 @@ extern "system" fn lpt_exec_task(task: usize, gctx: usize, async_ctx: usize) -> 
         // Deadlock-proof safety net: if Part A/A2 or Part B exits by any path, always unblock waiters.
         if (light_kind == 1 && !is_4way) || light_kind == 5 {
             light_signal_part_a_done();
+        } else if light_kind == 1 {
+            light_signal_part_a1_done();
         } else if light_kind == 2 {
             light_signal_part_b_done();
         }
@@ -3043,6 +3234,9 @@ fn install_lpt_scheduler(s: &Subrender, base: usize, threads: usize) {
             let h5 = larp_loader::call_site(base + 0x015B_644A, &AT_4E_OLD, light_at_4e as *const () as usize);
             match (&free_ok, h1, h2, h3, h4, h5) {
                 (Ok(()), Ok(()), Ok(()), Ok(()), Ok(()), Ok(())) => {
+                    if let Err(e) = larp_loader::call_site(base + 0x015B_62EB, &AT_62EB_OLD, light_at_62eb as *const () as usize) {
+                        tracing::warn!("lighting split: reflection lighting not ordered, glass may flicker at night: {e}");
+                    }
                     SPLIT_INSTALLED.store(true, Ordering::Release);
                     let h6 = larp_loader::call_site(base + 0x015B_5C14, &AT_48_OLD, light_at_48 as *const () as usize);
                     let h7 = larp_loader::call_site(base + 0x015B_63B4, &AT_63B4_OLD, larp_light_at_63b4 as *const () as usize);
