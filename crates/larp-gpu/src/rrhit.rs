@@ -35,7 +35,7 @@ pub(crate) const REFL_CBV: (usize, u64) = (0, 1032);
 /// Size in bytes of one console view descriptor record (`crate::descriptor` view slot stride; >= 12 B read by `read_record::<3>`).
 pub(crate) const VIEW_DESCRIPTOR_BYTES: u64 = 32;
 /// Snapshots in turn, none written while an earlier frame's decode may read it.
-const RING: usize = 4;
+pub(crate) const RING: usize = 4;
 /// The snapshots' state between their copies: compute shader read only (legal on both Direct and Compute lists).
 pub(crate) const REST: D3D12_RESOURCE_STATES = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
 
@@ -70,22 +70,22 @@ struct Ring<T> {
     slots: Vec<RingSlot<T>>,
 }
 
-struct Acquired<T> {
-    generation: u64,
-    seq: u64,
-    index: usize,
-    texture: T,
-    lease: Arc<()>,
-    retired: Vec<T>,
+pub(crate) struct Acquired<T> {
+    pub(crate) generation: u64,
+    pub(crate) seq: u64,
+    pub(crate) index: usize,
+    pub(crate) texture: T,
+    pub(crate) lease: Arc<()>,
+    pub(crate) retired: Vec<T>,
 }
 
-enum AcquireStep<T> {
+pub(crate) enum AcquireStep<T> {
     Ready(Acquired<T>),
     NeedAlloc { generation: u64 },
     BusyOrStale,
 }
 
-struct RingState<T> {
+pub(crate) struct RingState<T> {
     generation: u64,
     seq: u64,
     latest_frame: u64,
@@ -93,13 +93,13 @@ struct RingState<T> {
 }
 
 impl<T: Clone> RingState<T> {
-    const fn new() -> Self {
+    pub(crate) const fn new() -> Self {
         Self { generation: 0, seq: 0, latest_frame: 0, ring: None }
     }
 
     /// Invalidates any published snapshot for `frame` or earlier (ignoring stale older-frame calls)
     /// and bumps the generation so in-flight pre-invalidation recordings cannot publish a stale guide.
-    fn invalidate_for_frame(&mut self, frame: u64) {
+    pub(crate) fn invalidate_for_frame(&mut self, frame: u64) {
         if frame < self.latest_frame {
             return;
         }
@@ -150,7 +150,7 @@ impl<T: Clone> RingState<T> {
 
     /// Fast path under `RINGS`: acquires an idle slot if the current ring already matches `active`,
     /// or invalidates `frame` and requests an out-of-lock allocation when a resize is needed.
-    fn try_acquire_existing(&mut self, active: [u32; 2], frame: u64) -> AcquireStep<T> {
+    pub(crate) fn try_acquire_existing(&mut self, active: [u32; 2], frame: u64) -> AcquireStep<T> {
         if frame < self.latest_frame {
             return AcquireStep::BusyOrStale;
         }
@@ -171,7 +171,7 @@ impl<T: Clone> RingState<T> {
     /// Installs a freshly allocated candidate ring (built outside `RINGS`), returning
     /// `(Option<Acquired<T>>, unused_to_drop_outside_lock)` so neither replaced nor discarded
     /// textures are ever dropped while holding the mutex.
-    fn install_and_acquire(
+    pub(crate) fn install_and_acquire(
         &mut self,
         active: [u32; 2],
         frame: u64,
@@ -228,7 +228,7 @@ impl<T: Clone> RingState<T> {
 
     /// Publishes slot `index` as newest only if it belongs to the current ring generation,
     /// does not regress the frame epoch, and is strictly newer than any published sequence.
-    fn publish(&mut self, generation: u64, seq: u64, index: usize, frame: u64) -> bool {
+    pub(crate) fn publish(&mut self, generation: u64, seq: u64, index: usize, frame: u64) -> bool {
         if frame < self.latest_frame {
             return false;
         }
@@ -251,7 +251,7 @@ impl<T: Clone> RingState<T> {
     }
 
     /// Returns the newest snapshot paired with a live slot lease only when captured for `current_frame`.
-    fn newest_for_frame(&self, current_frame: u64) -> Option<(T, [u32; 2], Arc<()>)> {
+    pub(crate) fn newest_for_frame(&self, current_frame: u64) -> Option<(T, [u32; 2], Arc<()>)> {
         let ring = self.ring.as_ref()?;
         let pub_rec = ring.newest.as_ref()?;
         if pub_rec.frame != current_frame {

@@ -1149,6 +1149,12 @@ pub(crate) fn quad_pipeline<'a>(this: This) -> Option<&'a host::HostPipeline> {
     make::ready(p.quad.get_or_init(|| make::shared(make::Pending::quad_of(&p.host))))
 }
 
+/// Whether the quad mask variant ([`quad_pipeline`], which asks for it) is still being made: not when
+/// it is there, nor when it cannot be made.
+pub(crate) fn quad_pending(this: This) -> bool {
+    quad_pipeline(this).is_none() && pipeline(this).quad.get().is_some_and(|p| make::on_its_way(p))
+}
+
 /// Host pipelines queued and not made yet.
 pub(crate) fn making() -> u64 {
     make::waiting()

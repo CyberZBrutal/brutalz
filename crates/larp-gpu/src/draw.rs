@@ -28,6 +28,45 @@ use crate::tablefill::Described;
 
 const INLINE_ROOT_CONSTS: usize = 16;
 
+/// Whether a draw is left out until its quad mask variant is made. Without the
+/// variant it would show every pixel of the quad. The title fades characters
+/// and distant models in and out by this mask, so one that should hardly show
+/// would flash in whole. Only at one pixel of four or none, where leaving it
+/// out is closer to the mask than drawing it whole, and only while the variant
+/// is on its way: a draw whose variant cannot be made would never show.
+/// From VODKA v0.9.0, which adapted recompdev/tequila e3a51c1 and e39ba54.
+fn hidden_while_pending(class: Quad, pending: impl FnOnce() -> bool) -> bool {
+    matches!(class, Quad::Pixels(pixels, _) if pixels.count_ones() <= 1) && pending()
+}
+
+#[cfg(test)]
+#[test]
+fn only_a_nearly_masked_draw_waits_for_its_variant() {
+    for pixels in 0..16u32 {
+        let few = matches!(pixels, 0 | 1 | 2 | 4 | 8);
+        assert_eq!(hidden_while_pending(Quad::Pixels(pixels, false), || true), few, "{pixels:04b}");
+        assert!(!hidden_while_pending(Quad::Pixels(pixels, false), || false));
+    }
+    assert!(!hidden_while_pending(Quad::Whole, || panic!("asked for")));
+}
+
+/// `PS_DistantWindowEmissivesDeferred`: its indirect draws read arguments
+/// and instances the distant window culling dispatch wrote. Without a wait
+/// distant windows could stay white or flash at night. From VODKA v0.9.0
+/// (#3340; #4360 by @BUZZARDGTA, the barrier's design by @Obuk0).
+pub(crate) const WINDOW_MASK_PIXEL: &str = "a09dcf112c9345a7";
+
+/// `LARP_WINDOW_FENCE=0` leaves the distant windows to the title's barriers.
+#[cold]
+fn window_fence_enabled() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        let on = std::env::var("LARP_WINDOW_FENCE").ok().as_deref().map(str::trim) != Some("0");
+        tracing::info!(on, "distant windows: barrier before their indirect draws (LARP_WINDOW_FENCE)");
+        on
+    })
+}
+
 /// Root 32-bit constants stored inline up to 16 DWORDs (64 B, zero heap
 /// churn across `State::clear()`), spilling to `Vec<u32>` only above 16 DWORDs.
 #[derive(Clone)]
@@ -4187,9 +4226,11 @@ impl State {
         Quad::Pixels(pixels, fields.iter().any(|&f| f != 0 && f != all))
     }
 
-    /// A draw with the bound pipeline whose quad sample mask enables no pixel
-    /// and whose first stage stores nothing: it is not recorded (no pixel of
-    /// it exists, and its vertices leave nothing behind).
+    /// A draw with the bound pipeline that shows nothing and whose first stage
+    /// stores nothing: it is not recorded (its vertices leave nothing behind).
+    /// It shows nothing when its quad sample mask enables no pixel, or only one
+    /// while the variant that leaves out the others is being made
+    /// ([`hidden_while_pending`]).
     fn masked_out(&mut self) -> bool {
         if self.quad_mask.is_none() {
             return false;
@@ -4197,7 +4238,9 @@ impl State {
         let Some(p) = crate::pipeline::host_pipeline(self.pipeline as This) else {
             return false;
         };
-        let out = matches!(self.quad_class(p), Quad::Pixels(0, _))
+        let class = self.quad_class(p);
+        let pipeline = self.pipeline as This;
+        let out = (matches!(class, Quad::Pixels(0, _)) || hidden_while_pending(class, || crate::pipeline::quad_pending(pipeline)))
             && !p.stages.first().is_some_and(|s| s.translated().stores || s.translated().stores_images);
         #[cfg(feature = "diagnostics")]
         if out {
@@ -4835,6 +4878,19 @@ impl State {
         ready
     }
 
+    /// Remember the two colour textures bound by the hair resolve.
+    fn note_hair_tables(&self) {
+        if let Some(&Root::Table(first)) = self.roots_ref(true).first() {
+            crate::hairtables::note_with(|| {
+                crate::hairtables::VIEWS_AT.map(|at| {
+                    let handle = first.checked_add(at)?;
+                    self.heap_of(handle)?;
+                    crate::descriptor::view(handle)
+                })
+            });
+        }
+    }
+
     /// The bound heap holding `handle`.
     fn heap_of(&self, handle: u64) -> Option<&'static crate::descriptor::Heap> {
         self.heaps
@@ -5248,7 +5304,7 @@ impl State {
         let changed_pipeline = self.host_pipeline != p.pso.as_raw() as usize;
         if changed_pipeline {
             // SAFETY: an open list and a live pipeline.
-            unsafe { l.SetPipelineState(&p.pso) };
+            p.first_bind.run(p.pso.as_raw() as usize, || unsafe { l.SetPipelineState(&p.pso) });
             self.host_pipeline = p.pso.as_raw() as usize;
             self.host_depth_bias = None;
             // The title may release the pipeline before it submits the list.
@@ -6806,6 +6862,9 @@ impl State {
         if !p.compute {
             once!("dispatch: dropped, with a graphics pipeline");
             return;
+        }
+        if p.hair_resolve {
+            self.note_hair_tables();
         }
         let read_only = crate::perf_flags::store_provenance() && p.uber.is_none() && !p.stages.is_empty()
             && p.stages.iter().all(|s| s.translated().host.store_provenance.is_read_only());
@@ -10684,6 +10743,35 @@ impl State {
         Some((source, cbv_refl_size))
     }
 
+    /// The two textures the water ray prepass reads, each by its first mip and plane: its surface and
+    /// its depth (`crate::rrwater::VIEWS`).
+    fn rr_water_bound(&self) -> Option<[usize; 2]> {
+        let heap = match self.heaps[0] {
+            0 => return None,
+            h => crate::descriptor::heap(h as This),
+        };
+        let (start, end) = heap.checked_view_bounds()?;
+        let (slot, dwords) = crate::rrwater::VIEWS;
+        let Root::Table(base) = self.roots_ref(true).get(slot)? else {
+            return None;
+        };
+        let read = |dwords: u64| {
+            let handle = crate::rrhit::checked_descriptor_handle(*base, dwords, start, end)?;
+            match crate::descriptor::view_safe(handle, heap.owns_memory())? {
+                crate::descriptor::View::Shader(r, None) => Some(r),
+                crate::descriptor::View::Shader(r, Some(d))
+                    if d[1] == windows::Win32::Graphics::Direct3D12::D3D12_SRV_DIMENSION_TEXTURE2D.0 as u32
+                        && d[4] == 0
+                        && d[6] == 0 =>
+                {
+                    Some(r)
+                }
+                _ => None,
+            }
+        };
+        Some([read(dwords[0])?, read(dwords[1])?])
+    }
+
     pub(crate) fn indirect_drop_identity(&self) -> (Option<u128>, Option<u64>) {
         crate::pipeline::indirect_drop_identity(self.pipeline as This)
     }
@@ -10825,6 +10913,13 @@ impl State {
         let parts = split_param
             .zip(split_n)
             .zip(host_signature(DISPATCH, crate::indirect::PART_BYTES as u32));
+        if kind == DISPATCH && p.hair_resolve {
+            self.note_hair_tables();
+        }
+        // Ahead of the refresh and the fetch of the arguments.
+        if p.window_mask && window_fence_enabled() {
+            crate::barriers::wait(list, crate::barriers::Wait::WindowMask);
+        }
         let (clamped, at) = {
             args.refresh(list, arguments, len, Ask::sized(Who::Indirect, len));
             if let Some((s, at)) = &counter {
@@ -10965,6 +11060,15 @@ impl State {
         self.note_views(list, kind == DISPATCH, Some(if parts.is_some() { None } else { Some((arguments, len)) }));
         if kind == DISPATCH {
             self.local_dispatched += 1;
+            // The water its ray prepass read goes to Ray Reconstruction's guides.
+            if p.rr_water
+                && crate::dlss::rr_active()
+                && crate::rrwater::wanted()
+                && let Some(bound) = self.rr_water_bound()
+                && crate::rrwater::keep(list, bound)
+            {
+                self.after_foreign(list);
+            }
         } else {
             self.local_drawn += 1;
         }

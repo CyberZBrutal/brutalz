@@ -682,6 +682,11 @@ pub(crate) fn is_ready(p: &Pending) -> bool {
     p.made.get().is_some_and(Option::is_some)
 }
 
+/// A draw asked for it and it is still being made: it ends ready or failed.
+pub(super) fn on_its_way(p: &Pending) -> bool {
+    p.made.get().is_none() && p.asked.load(Ordering::Relaxed) != u64::MAX
+}
+
 /// A completed translation or host compilation that produced no pipeline.
 pub(super) fn failed(p: &Pending) -> bool {
     matches!(p.made.get(), Some(None))

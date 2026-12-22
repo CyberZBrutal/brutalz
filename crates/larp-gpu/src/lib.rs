@@ -65,6 +65,7 @@ mod present_queue;
 mod gbuffer;
 mod rrdecode;
 pub mod rrhit;
+mod rrwater;
 /// The programs of the title's depth of field, listed; nothing acts on them yet.
 pub mod dof;
 pub mod mfg;
@@ -106,6 +107,7 @@ pub mod cardzones;
 mod fillclose;
 mod formatviews;
 mod hags;
+mod hairtables;
 mod halves;
 pub mod hdr;
 pub mod hdrauto;

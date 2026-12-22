@@ -25,22 +25,24 @@ const GROUP: u32 = 8;
 /// Descriptor heaps in turn: one per evaluation, none rewritten while a
 /// frame in flight may still read it.
 const HEAPS: usize = 16;
-/// Views in a heap: the three targets, the hit distance snapshot and the depth, then the four outputs.
-const VIEWS: u32 = 9;
+/// Views in a heap: the three targets, the hit distance snapshot, the depth and the water's surface and
+/// depth, then the four outputs.
+const VIEWS: u32 = 11;
 
 /// The state the outputs are in between passes and when handed over.
 const READ: D3D12_RESOURCE_STATES = D3D12_RESOURCE_STATES(
     D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE.0 | D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE.0,
 );
 
-const ROOT: &str = "RootConstants(num32BitConstants=20, b0), DescriptorTable(SRV(t0, numDescriptors=5), UAV(u0, numDescriptors=4))";
+const ROOT: &str = "RootConstants(num32BitConstants=20, b0), DescriptorTable(SRV(t0, numDescriptors=7), UAV(u0, numDescriptors=4))";
 
 const SOURCE: &str = r#"
 cbuffer Constants : register(b0)
 {
     uint width;
     uint height;
-    // bit 0: a hit distance snapshot is bound; bit 1: depth is inverted (1 near); bit 2: depth is bound
+    // bit 0: a hit distance snapshot is bound; bit 1: depth is inverted (1 near); bit 2: depth is bound;
+    // bit 3: the frame's water is bound
     uint flags;
     float near_plane;
     float far_plane;
@@ -63,6 +65,9 @@ RWTexture2D<float4> specular_out : register(u2);
 Texture2D<float4> hit_in : register(t3);
 Texture2D<float> depth_in : register(t4);
 RWTexture2D<float> hit_distance_out : register(u3);
+// The water's surface (normal in red to blue, roughness in alpha's low six bits) and depth (`crate::rrwater`).
+Texture2D<float4> water_in : register(t5);
+Texture2D<float> water_depth_in : register(t6);
 
 float linear_depth(float d)
 {
@@ -109,12 +114,14 @@ float3 environment_brdf(float3 f0, float alpha, float n_dot_v)
     return f0 * max(0.0, scale) + max(0.0, bias);
 }
 
-[RootSignature(LARP_RR_ROOT)]
-[numthreads(8, 8, 1)]
-void larp_rr_decode(uint3 id : SV_DispatchThreadID)
+float3 view_ray(uint2 pixel)
 {
-    if (id.x >= width || id.y >= height)
-        return;
+    float2 ndc = ((float2(pixel) + 0.5) / float2(width, height) * 2.0 - 1.0) * float2(1.0, -1.0);
+    return normalize(ndc.x / projection_x * camera_right + ndc.y / projection_y * camera_up + camera_forward);
+}
+
+void scene(uint3 id)
+{
     float3 alb = albedo_in[id.xy].rgb;
     float4 t = normals_in[id.xy];
     float3 s = specular_in[id.xy].rgb;
@@ -138,9 +145,7 @@ void larp_rr_decode(uint3 id : SV_DispatchThreadID)
     s = saturate(float3(valid_sample(s.x, 0.0), valid_sample(s.y, 0.0), valid_sample(s.z, 0.0)));
     float3 squared = s * s;
     float3 f0 = squared * (2.0 - squared);
-    float2 ndc = ((float2(id.xy) + 0.5) / float2(width, height) * 2.0 - 1.0) * float2(1.0, -1.0);
-    float3 ray = normalize(ndc.x / projection_x * camera_right + ndc.y / projection_y * camera_up + camera_forward);
-    specular_out[id.xy] = float4(environment_brdf(f0, rough * rough, dot(normal, -ray)), 1.0);
+    specular_out[id.xy] = float4(environment_brdf(f0, rough * rough, dot(normal, -view_ray(id.xy))), 1.0);
 
     // The hit distance (after rickestrickster/larp's `DLSSD.SpecularHitDistance` fill, GPL-3.0): rough
     // surfaces (roughness 0.48 and up) hold a steady 64 m, so wide stochastic rays shimmer no history away;
@@ -184,6 +189,37 @@ void larp_rr_decode(uint3 id : SV_DispatchThreadID)
     }
     hit_distance_out[id.xy] = hit;
 }
+
+// Where water is in front of what the G-buffer holds, its own surface goes to the guides: Ray
+// Reconstruction then takes what it reflects for a reflection and cleans it. Water has no colour of
+// its own here: all of its light is reflected or comes from below. The larger depth is the nearer.
+void water(uint2 pixel)
+{
+    float4 texel = water_in[pixel];
+    uint gloss = (uint)round(saturate(texel.a) * 255.0) & 63u;
+    float depth = water_depth_in[pixel];
+    float behind = depth_in[pixel];
+    if (!any(texel.rgb) || gloss == 0u || !(depth > 0.0 && depth <= 1.0) || !(behind >= 0.0 && depth >= behind * 0.999))
+        return;
+    float3 normal = oct24(float4(0.0, texel.rgb));
+    float rough = float(gloss) / 63.0;
+    albedo_out[pixel] = float4(0.0, 0.0, 0.0, 1.0);
+    normal_roughness_out[pixel] = float4(normal, rough);
+    specular_out[pixel] = float4(environment_brdf(float3(0.02, 0.02, 0.02), rough * rough, dot(normal, -view_ray(pixel))), 1.0);
+    // The hit distance is that of the ground's reflections, not of these.
+    hit_distance_out[pixel] = 64.0;
+}
+
+[RootSignature(LARP_RR_ROOT)]
+[numthreads(8, 8, 1)]
+void larp_rr_decode(uint3 id : SV_DispatchThreadID)
+{
+    if (id.x >= width || id.y >= height)
+        return;
+    scene(id);
+    if ((flags & 14u) == 14u)
+        water(id.xy);
+}
 "#;
 
 fn source() -> String {
@@ -191,9 +227,9 @@ fn source() -> String {
 }
 
 /// The compiled pass.
-struct Pass {
-    root: ID3D12RootSignature,
-    pso: ID3D12PipelineState,
+pub(crate) struct Pass {
+    pub(crate) root: ID3D12RootSignature,
+    pub(crate) pso: ID3D12PipelineState,
 }
 // SAFETY: D3D12 objects are free-threaded.
 unsafe impl Send for Pass {}
@@ -215,6 +251,7 @@ fn pass() -> Option<&'static Pass> {
             .name("larp-rr-decode-compile".into())
             .spawn(|| {
                 let _ = MADE.set(make());
+                crate::rrwater::make();
             });
         if spawned.is_err() {
             let _ = MADE.set(None);
@@ -239,34 +276,7 @@ pub(crate) fn failed() -> bool {
 }
 
 fn make() -> Option<Pass> {
-    let host = crate::host::host()?;
-    let code = match crate::host::compile(&source(), s!("larp_rr_decode"), s!("cs_5_1")) {
-        Ok(code) => code,
-        Err(e) => {
-            tracing::warn!(error = %e, "DLSS Ray Reconstruction: the guide decode shader did not compile");
-            return None;
-        }
-    };
-    // SAFETY: the code's own bytes, the root signature inside it; plain creations.
-    let made = unsafe {
-        host.device
-            .CreateRootSignature::<ID3D12RootSignature>(0, &code)
-            .and_then(|root| {
-                let desc = D3D12_COMPUTE_PIPELINE_STATE_DESC {
-                    pRootSignature: std::mem::transmute_copy(&root),
-                    CS: D3D12_SHADER_BYTECODE {
-                        pShaderBytecode: code.as_ptr().cast(),
-                        BytecodeLength: code.len(),
-                    },
-                    ..Default::default()
-                };
-                let pso = host
-                    .device
-                    .CreateComputePipelineState::<ID3D12PipelineState>(&desc)?;
-                Ok(Pass { root, pso })
-            })
-    };
-    match made {
+    match make_pass(&source(), s!("larp_rr_decode")) {
         Ok(pass) => {
             tracing::info!("DLSS Ray Reconstruction: the guide decode pass is made");
             Some(pass)
@@ -275,6 +285,23 @@ fn make() -> Option<Pass> {
             tracing::warn!(error = %e, "DLSS Ray Reconstruction: the guide decode pass was not made");
             None
         }
+    }
+}
+
+/// A compute pass of `source`, whose `entry` names its root signature.
+pub(crate) fn make_pass(source: &str, entry: windows::core::PCSTR) -> Result<Pass, String> {
+    let host = crate::host::host().ok_or("no host device")?;
+    let code = crate::host::compile(source, entry, s!("cs_5_1")).map_err(|e| format!("its shader did not compile: {e}"))?;
+    // SAFETY: the code's own bytes, the root signature inside it; plain creations.
+    unsafe {
+        let root = host.device.CreateRootSignature::<ID3D12RootSignature>(0, &code).map_err(|e| e.to_string())?;
+        let desc = D3D12_COMPUTE_PIPELINE_STATE_DESC {
+            pRootSignature: std::mem::transmute_copy(&root),
+            CS: D3D12_SHADER_BYTECODE { pShaderBytecode: code.as_ptr().cast(), BytecodeLength: code.len() },
+            ..Default::default()
+        };
+        let pso = host.device.CreateComputePipelineState::<ID3D12PipelineState>(&desc).map_err(|e| e.to_string())?;
+        Ok(Pass { root, pso })
     }
 }
 
@@ -423,7 +450,12 @@ pub(crate) fn record(
         depth_view_format(desc.Format)
     });
     let depth = depth.filter(|_| depth_format.is_some());
-    let flags = u32::from(has_hit) | (u32::from(depth_inverted) << 1) | (u32::from(depth.is_some()) << 2);
+    // This frame's water, kept at the title's own read of it.
+    let water = crate::rrwater::newest(size);
+    let flags = u32::from(has_hit)
+        | (u32::from(depth_inverted) << 1)
+        | (u32::from(depth.is_some()) << 2)
+        | (u32::from(water.is_some()) << 3);
     let mut words = [0; 20];
     words[..7].copy_from_slice(&[
         size[0],
@@ -475,6 +507,9 @@ pub(crate) fn record(
         };
         device.CreateShaderResourceView(hit.as_ref().map(|h| &h.texture), Some(&srv(DXGI_FORMAT_R16G16B16A16_FLOAT)), at(3));
         device.CreateShaderResourceView(depth, Some(&srv(depth_format.unwrap_or(DXGI_FORMAT_R32_FLOAT))), at(4));
+        let kept = water.as_ref().map(|w| &w.kept);
+        device.CreateShaderResourceView(kept.map(|k| &k.surface), Some(&srv(crate::rrwater::SURFACE)), at(5));
+        device.CreateShaderResourceView(kept.map(|k| &k.depth), Some(&srv(crate::rrwater::DEPTH)), at(6));
         for (i, out) in outs.iter().enumerate() {
             let desc = D3D12_UNORDERED_ACCESS_VIEW_DESC {
                 Format: if i == 3 { DXGI_FORMAT_R16_FLOAT } else { DXGI_FORMAT_R16G16B16A16_FLOAT },
@@ -490,7 +525,7 @@ pub(crate) fn record(
                 Some(*out),
                 None::<&ID3D12Resource>,
                 Some(&desc),
-                at(5 + i),
+                at(7 + i),
             );
         }
         let uav = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
@@ -508,6 +543,11 @@ pub(crate) fn record(
         list.keep(&hit.texture);
         list.hold(Box::new(hit.lease));
     }
+    if let Some(water) = water {
+        list.keep(&water.kept.surface);
+        list.keep(&water.kept.depth);
+        list.hold(Box::new(water.lease));
+    }
     Ok((outputs, has_hit))
 }
 
@@ -522,7 +562,7 @@ fn camera_constants([to_view, to_clip]: &[[[f32; 4]; 4]; 2]) -> [u32; 12] {
 }
 
 /// A depth texture's format as a compute shader reads its depth.
-fn depth_view_format(format: DXGI_FORMAT) -> Option<DXGI_FORMAT> {
+pub(crate) fn depth_view_format(format: DXGI_FORMAT) -> Option<DXGI_FORMAT> {
     Some(match format {
         DXGI_FORMAT_R32G8X24_TYPELESS | DXGI_FORMAT_D32_FLOAT_S8X24_UINT => DXGI_FORMAT_R32_FLOAT_X8X24_TYPELESS,
         DXGI_FORMAT_R32_TYPELESS | DXGI_FORMAT_D32_FLOAT | DXGI_FORMAT_R32_FLOAT => DXGI_FORMAT_R32_FLOAT,

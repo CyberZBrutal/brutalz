@@ -742,9 +742,102 @@ pub(crate) struct HostPipeline {
     /// True for exposure histogram sums (`214cae4f6e1ef745`), which the title
     /// dispatches right after clearing the histograms without a barrier.
     pub(crate) exposure_wait: bool,
+    /// True for `PS_DistantWindowEmissivesDeferred`, whose indirect draws
+    /// read what their culling dispatch wrote (`Wait::WindowMask`).
+    pub(crate) window_mask: bool,
+    /// True for the hair resolve, whose table names the two hair colour
+    /// textures (`crate::hairtables`).
+    pub(crate) hair_resolve: bool,
+    /// True for the title's water ray prepass (`crate::rrwater`).
+    pub(crate) rr_water: bool,
+    /// Whether any thread has finished binding the PSO yet.
+    pub(crate) first_bind: FirstBind,
     /// What the card's time spent in it goes under (`crate::cardzones::pipeline`): made at its
     /// first mark and kept for the run.
     pub(crate) card_name: std::sync::OnceLock<&'static str>,
+}
+
+/// Serializes the first `SetPipelineState` of each host PSO across threads.
+///
+/// Several recording threads can bind the same new PSO at the same moment. On
+/// NVIDIA drivers (seen on 621.24 and 621.47, RTX 3080 to RTX 5050) two such
+/// first binds have faulted together on one driver object: `nvwgf2umx.dll`
+/// reads `0x444` from a null pointer, or the driver fast-fails a moment later.
+/// D3D12 allows the overlap; the driver presumably finishes per-PSO work on
+/// its first bind and does not guard that against a second thread. One thread
+/// binds first while the others for that PSO wait; every later bind costs one
+/// acquire load. The locks are striped by PSO address, so first binds of
+/// different PSOs mostly still run in parallel. `LARP_PSO_FIRST_BIND_LOCK=0`
+/// turns this off. From VODKA v0.9.0 (its #2656 by HombaGay420).
+#[derive(Default)]
+pub(crate) struct FirstBind(std::sync::atomic::AtomicBool);
+
+/// Lock stripes for [`FirstBind`]: a power of two.
+const FIRST_BIND_STRIPES: usize = 64;
+static FIRST_BIND_LOCKS: [std::sync::Mutex<()>; FIRST_BIND_STRIPES] =
+    [const { std::sync::Mutex::new(()) }; FIRST_BIND_STRIPES];
+
+fn first_bind_lock_enabled() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        !matches!(
+            std::env::var("LARP_PSO_FIRST_BIND_LOCK").ok().as_deref().map(str::trim),
+            Some("0" | "off" | "false" | "no")
+        )
+    })
+}
+
+impl FirstBind {
+    /// Runs `bind` for the object at `key`: under its stripe's lock until a
+    /// first bind of it has returned, then without any lock.
+    #[inline]
+    pub(crate) fn run<R>(&self, key: usize, bind: impl FnOnce() -> R) -> R {
+        // Acquire: whatever the finished first bind did happens before ours.
+        if self.0.load(std::sync::atomic::Ordering::Acquire) || !first_bind_lock_enabled() {
+            return bind();
+        }
+        self.run_locked(key, bind)
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn run_locked<R>(&self, key: usize, bind: impl FnOnce() -> R) -> R {
+        // The low bits of the address are alignment: mix it first.
+        let stripe = ((key as u64 >> 4).wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 58) as usize & (FIRST_BIND_STRIPES - 1);
+        let _held = FIRST_BIND_LOCKS[stripe].lock().unwrap_or_else(|e| e.into_inner());
+        let result = bind();
+        self.0.store(true, std::sync::atomic::Ordering::Release);
+        result
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn first_binds_of_one_pso_never_overlap_and_later_ones_skip_the_lock() {
+    use std::sync::atomic::{AtomicU32, Ordering::SeqCst};
+    let (first, inside, most) = (FirstBind::default(), AtomicU32::new(0), AtomicU32::new(0));
+    let start = std::sync::Barrier::new(8);
+    std::thread::scope(|s| {
+        for _ in 0..8 {
+            s.spawn(|| {
+                start.wait();
+                // Only binds that began before the first one was done are held apart.
+                let locked = !first.0.load(SeqCst);
+                first.run(0x1000, || {
+                    if locked && !first.0.load(SeqCst) {
+                        most.fetch_max(inside.fetch_add(1, SeqCst) + 1, SeqCst);
+                        std::thread::sleep(std::time::Duration::from_millis(5));
+                        inside.fetch_sub(1, SeqCst);
+                    }
+                });
+            });
+        }
+    });
+    assert_eq!(most.load(SeqCst), 1);
+    assert!(first.0.load(SeqCst));
+    // A later bind does not take the lock: it runs with the stripe held.
+    let _all: Vec<_> = FIRST_BIND_LOCKS.iter().map(|l| l.lock().unwrap()).collect();
+    assert_eq!(first.run(0x1000, || 7), 7);
 }
 
 /// Thread-safe negative fallback cache for mesh pipelines whose shader
@@ -1712,6 +1805,10 @@ impl HostPipeline {
                 fast_bind_const_only,
                 quad_stage: false,
                 exposure_wait: shaders.iter().any(|s| s.hash == "214cae4f6e1ef745"),
+                window_mask: false,
+                hair_resolve: shaders.iter().any(|s| crate::hairtables::resolves(&s.hash)),
+                rr_water: shaders.iter().any(|s| crate::rrwater::is_prepass(&s.hash)),
+                first_bind: FirstBind::default(),
                 card_name: std::sync::OnceLock::new(),
             });
         }
@@ -1840,6 +1937,10 @@ impl HostPipeline {
                 fast_bind_const_only,
                 quad_stage: quad_stage.is_some(),
                 exposure_wait: false,
+                window_mask: shaders.iter().any(|s| s.stage == "pixel" && s.hash == crate::draw::WINDOW_MASK_PIXEL),
+                hair_resolve: false,
+                rr_water: false,
+                first_bind: FirstBind::default(),
                 card_name: std::sync::OnceLock::new(),
             });
         }
@@ -2015,6 +2116,10 @@ impl HostPipeline {
             fast_bind_const_only,
             quad_stage: quad_stage.is_some(),
             exposure_wait: false,
+            window_mask: shaders.iter().any(|s| s.stage == "pixel" && s.hash == crate::draw::WINDOW_MASK_PIXEL),
+            hair_resolve: false,
+            rr_water: false,
+            first_bind: FirstBind::default(),
             card_name: std::sync::OnceLock::new(),
             state: {
                 let (d, r, b) = (&g.depth, &g.rasterizer, &g.blend.RenderTarget[0]);
@@ -3038,6 +3143,10 @@ impl HostPipeline {
             fast_bind_const_only: true,
             quad_stage: false,
             exposure_wait: false,
+            window_mask: false,
+            hair_resolve: false,
+            rr_water: false,
+            first_bind: FirstBind::default(),
             card_name: std::sync::OnceLock::new(),
         }
     }
