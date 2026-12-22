@@ -5,7 +5,7 @@
 //! The title's textures are read right after the dispatch that reads them itself, its water ray prepass:
 //! later in the frame their memory may be another texture's and their layout one no shader can read. What
 //! it read is kept in a ring of textures of ours ([`crate::rrhit::RingState`]), for the decode of the same
-//! frame: one of a frame without water, or recorded ahead of its prepass, finds none. Only water of the
+//! frame, which takes it once: one of a frame without water finds none. Only water of the
 //! size of the view that is upscaled is kept, and none of a frame in which two such views have water. The
 //! title prepares water at most once a frame, and only with water in view.
 //!
@@ -73,8 +73,21 @@ pub(crate) struct Water {
 }
 
 static RINGS: Mutex<RingState<Kept>> = Mutex::new(RingState::new());
-/// The frame (plus one) whose water was last asked for: a second one is of another view.
-static LAST: AtomicU64 = AtomicU64::new(0);
+/// The frame (plus one) of the water no decode has taken yet; 0: none is waiting.
+static WAITING: AtomicU64 = AtomicU64::new(0);
+
+/// Water kept in frame `frame`: whether the one before is still waiting in the same frame, and so is
+/// of another view.
+fn second_view(waiting: &AtomicU64, frame: u64) -> bool {
+    waiting.swap(frame + 1, Relaxed) == frame + 1
+}
+
+/// The frame of the water a decode in frame `now` takes, once: that of its own frame, or of the one
+/// before if the frame counter moved between the two (it does so apart from what is recorded).
+fn taken_by(waiting: &AtomicU64, now: u64) -> Option<u64> {
+    let frame = waiting.swap(0, Relaxed).checked_sub(1)?;
+    (now.wrapping_sub(frame) <= 1).then_some(frame)
+}
 
 pub(crate) fn is_prepass(hash: &str) -> bool {
     PREPASS.contains(&hash)
@@ -187,7 +200,7 @@ fn record(list: &HostList, surface: This, depth: This) -> Result<bool, String> {
         return Ok(false);
     }
     let frame = crate::frame::current();
-    if LAST.swap(frame + 1, Relaxed) == frame + 1 {
+    if second_view(&WAITING, frame) {
         RINGS.lock().unwrap_or_else(|e| e.into_inner()).invalidate_for_frame(frame);
         return Err("two views of its size have water in one frame".to_owned());
     }
@@ -285,8 +298,9 @@ pub(crate) fn newest(size: [u32; 2]) -> Option<Water> {
     if !wanted() {
         return None;
     }
+    let frame = taken_by(&WAITING, crate::frame::current())?;
     let rings = RINGS.lock().unwrap_or_else(|e| e.into_inner());
-    let (kept, _, lease) = rings.newest_for_frame(crate::frame::current()).filter(|(_, kept, _)| *kept == size)?;
+    let (kept, _, lease) = rings.newest_for_frame(frame).filter(|(_, kept, _)| *kept == size)?;
     Some(Water { kept, lease })
 }
 
@@ -327,6 +341,25 @@ mod tests {
         ] {
             assert_eq!(readable(&desc(28, size), &bad), None);
         }
+    }
+
+    #[test]
+    fn a_decode_takes_the_water_waiting_for_it_once() {
+        let waiting = AtomicU64::new(0);
+        assert_eq!(taken_by(&waiting, 0), None);
+        for frame in 5..9 {
+            assert!(!second_view(&waiting, frame));
+            // The counter may have moved on by the decode.
+            assert_eq!(taken_by(&waiting, frame + frame % 2), Some(frame));
+            assert_eq!(taken_by(&waiting, frame + 1), None, "a frame without water has none");
+        }
+        // Left over from a frame that was not upscaled: too old, and not a second view later.
+        assert!(!second_view(&waiting, 20));
+        assert!(!second_view(&waiting, 21));
+        assert_eq!(taken_by(&waiting, 23), None);
+        // Two in one frame.
+        assert!(!second_view(&waiting, 30));
+        assert!(second_view(&waiting, 30));
     }
 
     #[test]
