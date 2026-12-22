@@ -297,8 +297,33 @@ pub fn without_tests(t: Vec<String>) -> Vec<String> {
     out
 }
 
+/// The marks around code that only the programs of a scoped source reach, in a source that every
+/// program is keyed by. Each is a whole line, and what is between them is keyed with the scoped
+/// source it names, not here.
+pub const SCOPED_MARK: &str = "// scoped-source: ";
+pub const SCOPED_END: &str = "// scoped-source: end";
+
+pub fn outside_scoped(text: &str) -> String {
+    let mut inside = false;
+    let mut out = String::with_capacity(text.len());
+    for line in text.split_inclusive('\n') {
+        let mark = line.trim();
+        if mark == SCOPED_END {
+            assert!(inside, "a scoped-source end without its start");
+            inside = false;
+        } else if mark.starts_with(SCOPED_MARK) {
+            assert!(!inside, "a scoped-source mark inside another");
+            inside = true;
+        } else if !inside {
+            out.push_str(line);
+        }
+    }
+    assert!(!inside, "a scoped-source mark without its end");
+    out
+}
+
 pub fn code_tokens(text: &str) -> Vec<String> {
-    without_tests(tokens(text))
+    without_tests(tokens(&outside_scoped(text)))
 }
 
 fn push(out: &mut Vec<u8>, bytes: &[u8]) {

@@ -44,6 +44,9 @@ use super::uniform_analysis::{Level, Scope, UniformAnalysis};
 mod bounded_loops;
 mod cbv_remat;
 mod finite_legacy_mul;
+// scoped-source: emit/bitcode/opt/road.rs
+pub(crate) mod road;
+// scoped-source: end
 mod flm3;
 mod flm_bounds;
 mod gfx_flow;

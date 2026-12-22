@@ -304,3 +304,26 @@ fn finds_test_only_modules_beside_and_below_their_parent() {
     assert_eq!(test_only_modules("lib.rs", decl), ["tests.rs", "more.rs"]);
     assert!(test_only_modules("ir.rs", "#[cfg(test)]\nmod tests {\n}\n").is_empty());
 }
+
+#[test]
+fn scoped_marks_leave_the_digest_to_the_file_they_name() {
+    let files = all_sources();
+    let mut marks = 0;
+    for name in larp_shader::sources() {
+        for line in files[*name].lines().map(str::trim) {
+            if let Some(of) = line.strip_prefix(normalize::SCOPED_MARK).filter(|of| *of != "end") {
+                assert!(larp_shader::scoped_sources().contains(&of), "{name}: {of} is no scoped source");
+                marks += 1;
+            }
+        }
+    }
+    assert_eq!(marks, 4);
+    // What the marks hold can change without a change of the digest; what is beside them cannot.
+    let marked = |inside: &str, beside: &str| {
+        format!("fn a() {{ {beside} }}\n    // scoped-source: emit/x.rs\n{inside}\n    // scoped-source: end\nfn b() {{}}\n")
+    };
+    let digest = |text: String| normalize::normalized(&text);
+    assert_eq!(digest(marked("", "1")), normalize::normalized("fn a() { 1 } fn b() {}"));
+    assert_eq!(digest(marked("fn c() {}", "1")), digest(marked("fn d() { 2 }", "1")));
+    assert_ne!(digest(marked("fn c() {}", "1")), digest(marked("fn c() {}", "2")));
+}

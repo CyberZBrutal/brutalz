@@ -956,6 +956,10 @@ const RT_POSITIONS_6_10_TAG: u64 = 45;
 const RT_COMMITTED_GUARD_TAG: u64 = 46;
 const SCOPED_TAG: u64 = 0x7363_6f70_6564_7631;
 const OVERRIDE_TAG: u64 = 0x6f76_6572_7269_6431;
+// scoped-source: emit/bitcode/opt/road.rs
+/// The road material's own source, which only it runs.
+const ROAD_TAG: u64 = 0x726f_6164_6d61_7431;
+// scoped-source: end
 const SCOPED_DOMAIN: &[u8] = b"larp-scoped-v1";
 const OVERRIDE_DOMAIN: &[u8] = b"override-v1";
 /// Sub-tags used inside the tag-4 [`Lowering`] record in [`rules_for_in`].
@@ -983,6 +987,7 @@ const TOP_LEVEL_TAGS: &[u64] = &[
     WATER_FALLBACK_TAG,
     30,
     WIDE_JOINS_TAG,
+    ROAD_TAG,
     RR_TEMPORAL_TAG,
     RR_SPATIAL_TAG,
     RT_PROCEDURAL_TAG,
@@ -1075,6 +1080,13 @@ fn rules_for_in(container: &[u8], sound_legacy_muls: &[u64]) -> [u8; 32] {
         f.u32(bytes);
         any = true;
     }
+    // scoped-source: emit/bitcode/opt/road.rs
+    if h == super::bitcode::opt::road::MATERIAL {
+        f.u64(ROAD_TAG);
+        f.bytes(&scoped_digest("emit/bitcode/opt/road.rs"));
+        any = true;
+    }
+    // scoped-source: end
     // [`TABLE`], by the code's key
     let r = rules(&c);
     if r != Rules::default() {
@@ -1975,7 +1987,8 @@ mod scoped_cache_tests {
     #[test]
     fn scoped_gates_cover_every_scoped_source_and_open_all_when_unsure() {
         let names: Vec<&str> = scoped_gates(None, Features::default(), 0, false).iter().map(|g| g.0).collect();
-        assert_eq!(names, crate::scoped_sources());
+        // The road's file has no gate here: only its program's hash asks for it (`ROAD_TAG`).
+        assert_eq!([&names[..], &["emit/bitcode/opt/road.rs"]].concat(), crate::scoped_sources());
         assert!(scoped_gates(None, Features::default(), 0, false).iter().all(|g| g.1));
         for name in crate::scoped_sources() {
             assert_ne!(scoped_digest(name), [0xff; 32], "{name}");

@@ -1349,6 +1349,12 @@ impl Shader {
             stores
         });
         let (passes, rewrote) = self.optimise_for_finish();
+        // scoped-source: emit/bitcode/opt/road.rs
+        // After every pass that moves or merges a value, so that the gradients stay where they are made.
+        if super::by_hash::current_hash() == super::bitcode::opt::road::MATERIAL {
+            self.m.road_normal_gradients();
+        }
+        // scoped-source: end
         if let Some(stores) = stores {
             stores.merge(&self.m.store_provenance());
             stores.written_table_uavs.sort_unstable();
