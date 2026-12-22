@@ -73,7 +73,7 @@ Fixes of VODKA v0.9.0 ported or adapted into brutalz, with the people it names f
 | Water in Ray Reconstruction's guides | VODKA, after larp-more-better | `crates/larp-gpu/src/rrwater.rs`, `rrdecode.rs` |
 | Faint fades hidden until their variant is made | recompdev/tequila e3a51c1, e39ba54 | `crates/larp-gpu/src/draw.rs` |
 | Raw mouse input taken back from overlays | #4069: @Gaetarra | `crates/larp-hle/src/modules/gameinput/rawowner.rs` |
-| Global illumination after Ultra; ray-traced local shadows at start | #5185, #5188, #5189: @man4red | `apps/larp/src/hooks.rs`, `crates/larp-game/` |
+| Ray-traced local shadows change at the next start (a crash) | #5185: @man4red | `crates/larp-game/src/settings.rs` |
 | One thread at a time for a pipeline's first bind (NVIDIA driver crash) | #2656: HombaGay420 | `crates/larp-gpu/src/pipeline/host.rs` |
 | Texture release after the flag 0x40 assertion | #4312: @smasimar | `apps/larp/src/mips.rs` |
 | Null task queue handles; stale memory reservations | #5061: @Nik1313132; larp-more-better v0.8.0 | `crates/larp-hle/src/modules/xasync.rs`, `xmem.rs` |
