@@ -2,6 +2,17 @@
 
 Base: larp-more-better v0.6.3 (`af6892c`, engine `e605cbd`), unchanged apart from what is listed here.
 
+## brutalz-0.7.9 (2026-12-22)
+
+- F10: Upscale Quality works while DLSS Ray Reconstruction is on, as the PS5 Pro and High End PC presets set it.
+  Ray Reconstruction takes its render size from a mode of its own (`rr_mode`), so the pick was saved and changed
+  nothing in the picture until the Upscaler row was changed, which turns Ray Reconstruction off. A pick now sets both
+  modes, the row shows the one in use, and the linked rows of the menu follow each other
+  (`crates/larp-hle/src/settings/menu.rs`, `settings/overlay.rs`, `crates/larp-ingame-ui/src/shell.rs`).
+- Checked in the game with DLSS, frame generation, DLSS 5 and Ray Reconstruction: the render size follows each pick
+  within about 3 seconds. Before, with Ray Reconstruction, it stayed at 2224 pixels wide through four picks.
+- Nothing else changed in the engine; speed is meant to be that of 0.7.8 (not measured again).
+
 ## brutalz-0.7.8 (2026-12-22)
 
 - Smoother frames and about 1 ms less latency. Once a frame one recording thread brought the view heap's changed
