@@ -3149,6 +3149,37 @@ unsafe extern "system" fn raw_input_sink_wndproc(
     unsafe { wm::DefWindowProcW(hwnd, message, wparam, lparam) }
 }
 
+/// Whether the raw input thread, whose window is `ours`, goes on: takes the mouse's raw input back
+/// from an overlay that is done with it (`super::rawowner`). While another window has it, what the
+/// title's window gets counts.
+#[cfg(windows)]
+fn keep_raw_mouse(ours: windows_sys::Win32::Foundation::HWND, watch: &mut super::rawowner::Watch) -> bool {
+    use super::rawowner::{Action, alive, owner, register};
+    use windows_sys::Win32::UI::Input::RIDEV_INPUTSINK;
+    let Some(now) = owner(ours) else { return true };
+    let game = CURSOR_HWND.load(Ordering::Relaxed);
+    match watch.step(now, game, game_window_focused(), alive) {
+        Action::Keep => RAWINPUT_THREAD_ACTIVE.store(true, Ordering::Release),
+        Action::Wait => {
+            if RAWINPUT_THREAD_ACTIVE.swap(false, Ordering::AcqRel) {
+                tracing::info!(owner = ?now, "mouse: another window took the raw input; waiting for it to be done");
+            }
+        }
+        Action::Reclaim => {
+            let back = register(ours, RIDEV_INPUTSINK);
+            RAWINPUT_THREAD_ACTIVE.store(back, Ordering::Release);
+            tracing::info!(from = ?now, back, "mouse: took the raw input back");
+        }
+        Action::Yield => {
+            RAWINPUT_THREAD_ACTIVE.store(false, Ordering::Release);
+            let ok = register(game as windows_sys::Win32::Foundation::HWND, 0);
+            tracing::warn!(from = ?now, ok, "mouse: something keeps taking the raw input; the title's window gets it from now on");
+            return false;
+        }
+    }
+    true
+}
+
 /// Spawns a dedicated `THREAD_PRIORITY_HIGHEST` message-only window (`HWND_MESSAGE`)
 /// registered with `RIDEV_INPUTSINK` so 1000–8000 Hz USB mouse packets are drained
 /// within `<0.2 ms` of hardware arrival instead of stalling behind the title's 40 FPS
@@ -3213,8 +3244,17 @@ fn start_raw_input_thread() -> bool {
             RAWINPUT_THREAD_ACTIVE.store(true, Ordering::Release);
             let _ = tx.send(Ok(()));
 
+            const OWNER_TIMER: usize = 1;
+            wm::SetTimer(msg_hwnd, OWNER_TIMER, 1000, None);
+            let mut watch = super::rawowner::Watch::default();
             let mut msg: wm::MSG = std::mem::zeroed();
             while wm::GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) > 0 {
+                if msg.message == wm::WM_TIMER && msg.hwnd == msg_hwnd && msg.wParam == OWNER_TIMER {
+                    if !keep_raw_mouse(msg_hwnd, &mut watch) {
+                        break;
+                    }
+                    continue;
+                }
                 wm::DispatchMessageW(&msg);
             }
         });

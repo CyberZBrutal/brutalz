@@ -26,6 +26,7 @@ use crate::{HleExport, HleModule};
 
 mod feedback;
 pub mod mouse;
+mod rawowner;
 mod overlay;
 mod haptics;
 
