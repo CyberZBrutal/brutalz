@@ -7,7 +7,7 @@
 //!
 //! From VODKA v0.9.0 (its #1566 by @rison1337).
 
-use std::collections::HashMap;
+use crate::det::HashMap;
 
 use super::*;
 
@@ -40,8 +40,8 @@ impl Module {
         };
         let reached = self.reached();
         let blocks = || self.blocks.iter().enumerate().filter(|(b, _)| reached[*b]);
-        let mut joins = HashMap::new();
-        let mut channels = HashMap::<u32, u32>::new();
+        let mut joins = HashMap::default();
+        let mut channels = HashMap::<u32, u32>::default();
         for (block, b) in blocks() {
             joins.extend(b.phis.iter().map(|&id| (V::Inst(id), block)));
             for &id in &b.body {
