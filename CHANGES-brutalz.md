@@ -2,7 +2,7 @@
 
 Base: larp-more-better v0.6.3 (`af6892c`, engine `e605cbd`), unchanged apart from what is listed here.
 
-## brutalz-0.8.0 (not released)
+## brutalz-0.8.0 (2026-12-22)
 
 Fixes from VODKA v0.9.0 that brutalz was missing (who made each: `CREDITS.md`). None changes the shader cache but for the
 one road program: its other 25,000 translations stay as they are.
