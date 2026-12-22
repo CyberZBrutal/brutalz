@@ -676,17 +676,23 @@ impl OverlayShell {
     }
 
     fn refresh_linked(&mut self, id: SettingId, live: bool, host: &mut dyn OverlayHost) {
-        let partner = match id {
-            SettingId::Upscaler => SettingId::RayReconstruction,
-            SettingId::RayReconstruction => SettingId::Upscaler,
+        // Ray Reconstruction has a render size of its own (`RrMode`), which
+        // the quality row shows and changes while it runs.
+        let partners: &[SettingId] = match id {
+            SettingId::Upscaler => &[SettingId::RayReconstruction, SettingId::UpscaleQuality],
+            SettingId::RayReconstruction => &[SettingId::Upscaler, SettingId::UpscaleQuality],
+            SettingId::UpscaleQuality => &[SettingId::RrMode],
+            SettingId::RrMode => &[SettingId::UpscaleQuality],
             _ => return,
         };
-        let Some(v) = host.current(partner) else {
-            return;
-        };
-        self.settings.set(partner, v);
-        if live {
-            self.restart.mark_applied(partner, v);
+        for &partner in partners {
+            let Some(v) = host.current(partner) else {
+                continue;
+            };
+            self.settings.set(partner, v);
+            if live {
+                self.restart.mark_applied(partner, v);
+            }
         }
     }
 

@@ -128,7 +128,9 @@ fn set_pick(s: &mut State, o: usize, text: Option<&str>) -> Result<Takes, HostEr
         return Err(HostError::Rejected);
     }
     let pick = pick_of(s, o, text)?;
-    if s.opts[o].wanted == pick {
+    // (`apply_pick` also brings `rr_mode` to a picked `upscaler_mode`, which
+    // may stand there already.)
+    if s.opts[o].wanted == pick && s.opts[o].def.key != "upscaler_mode" {
         return Ok(takes(s.opts[o].when(s.live)));
     }
     Ok(takes(menu::apply_pick(s, o, pick)))
@@ -161,6 +163,9 @@ fn apply(s: &mut State, id: SettingId, v: u8) -> Result<Takes, HostError> {
     match link(id) {
         Link::Unbacked => Err(HostError::Unavailable),
         Link::Opt { key, picks } => {
+            if fixed(s, id) {
+                return Err(HostError::Rejected);
+            }
             let o = opt(s, key)?;
             let text = *picks.get(usize::from(v)).ok_or(HostError::Rejected)?;
             set_pick(s, o, Some(text).filter(|t| !t.is_empty()))
@@ -213,7 +218,12 @@ fn shown(s: &State, id: SettingId) -> Option<u8> {
     match link(id) {
         Link::Unbacked => None,
         Link::Opt { key, picks } => {
-            let o = &s.opts[opt(s, key).ok()?];
+            // The quality row shows what the picture is drawn at.
+            let ruled = menu::rr_mode_rules(s).filter(|_| id == SettingId::UpscaleQuality);
+            let o = &s.opts[match ruled {
+                Some(mode) => mode,
+                None => opt(s, key).ok()?,
+            }];
             let text = effective(o).unwrap_or("");
             let unset = chosen(o).is_none() && o.title.is_none();
             picks
@@ -294,7 +304,9 @@ fn fixed(s: &State, id: SettingId) -> bool {
     match link(id) {
         Link::Unbacked => false,
         Link::Kept { var, .. } => var.is_some_and(extra::fixed_by_user),
-        Link::Opt { key, .. } => by_env(key),
+        Link::Opt { key, .. } => {
+            by_env(key) || (id == SettingId::UpscaleQuality && menu::rr_mode_rules(s).is_some() && by_env("rr_mode"))
+        }
         Link::Upscaler | Link::RayReconstruction => by_env(UPSCALER),
         Link::MenuStyle => larp_gpu::overlay::ingame::legacy_forced(),
     }

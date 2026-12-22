@@ -916,7 +916,7 @@ fn act_on_controls(s: &mut State, act: u32) {
 /// once, and given to the title at once or at the next start.
 pub(super) fn change(s: &mut State, o: usize, to: Pick) {
     let opt = &s.opts[o];
-    if opt.wanted == to {
+    if opt.wanted == to && rr_mode_with(s, o, to).is_none() {
         return;
     }
     let (was, def) = (opt.text(opt.wanted), opt.def);
@@ -940,7 +940,48 @@ pub(super) fn change(s: &mut State, o: usize, to: Pick) {
     );
 }
 
+/// The place of `rr_mode` while DLSS Ray Reconstruction is chosen.
+fn rr_mode_at(s: &State) -> Option<usize> {
+    let at = |key: &str| s.opts.iter().position(|o| o.def.key == key);
+    let rr = &s.opts[at("upscaler")?];
+    let chosen = match &rr.env {
+        Some((_, number)) => rr.def.choices.iter().find(|c| c.value == *number),
+        None => rr.wanted.map(|i| &rr.def.choices[i]),
+    };
+    at("rr_mode").filter(|_| chosen.is_some_and(|c| c.text == "dlss-rr"))
+}
+
+/// The place of `rr_mode` while it, and not `upscaler_mode`, sets the render
+/// size: Ray Reconstruction is chosen and `rr_mode` has a value of its own,
+/// as with the PS5 Pro and High End PC presets.
+pub(super) fn rr_mode_rules(s: &State) -> Option<usize> {
+    rr_mode_at(s).filter(|&mode| s.opts[mode].env.is_some() || s.opts[mode].wanted.is_some())
+}
+
+/// What `rr_mode` becomes with `upscaler_mode` (`o`) at `to`: the same mode,
+/// so that the pick is what the picture is drawn at, now and at the next
+/// start (both launchers write `balanced` over an `rr_mode` with no value).
+/// `None` without Ray Reconstruction, where the environment fixes `rr_mode`,
+/// or where it is there already.
+fn rr_mode_with(s: &State, o: usize, to: Pick) -> Option<(usize, Pick)> {
+    if s.opts[o].def.key != "upscaler_mode" {
+        return None;
+    }
+    let mode = rr_mode_at(s).filter(|&mode| s.opts[mode].env.is_none())?;
+    // A mode `rr_mode` does not have (ultra quality): it follows.
+    let same = to.and_then(|i| {
+        let text = s.opts[o].def.choices[i].text;
+        s.opts[mode].def.choices.iter().position(|c| c.text == text)
+    });
+    (s.opts[mode].wanted != same).then_some((mode, same))
+}
+
 pub(super) fn apply_pick(s: &mut State, o: usize, to: Pick) -> When {
+    if let Some((mode, same)) = rr_mode_with(s, o, to) {
+        apply_pick(s, mode, same);
+        let text = same.map_or("default", |i| s.opts[mode].def.choices[i].text);
+        s.file.set(s.opts[mode].def.key, text, s.opts[mode].def.page);
+    }
     let opt = &mut s.opts[o];
     let def = opt.def;
     opt.wanted = to;

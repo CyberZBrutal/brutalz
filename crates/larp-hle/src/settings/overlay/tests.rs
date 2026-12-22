@@ -430,3 +430,43 @@ fn texture_detail_and_the_rr_mode_fixed_by_the_environment_are_refused() {
     assert_eq!(shown.get(SettingId::TextureDetail), 1, "the overlay shows what LARP_TEXTURE_DETAIL set");
     assert_eq!(shown.get(SettingId::RrMode), 4, "the overlay shows what LARP_DLSS_RR_SCALE set");
 }
+
+#[test]
+fn the_quality_row_sets_the_render_size_while_ray_reconstruction_runs() {
+    let [performance, balanced, quality]: [u8; 3] = [0, 1, 2];
+    // As the PS5 Pro and High End PC presets leave it.
+    let path = scratch("rr-quality").join("settings.ini");
+    std::fs::write(&path, "upscaler = dlss-rr\nupscaler_mode = quality\nrr_mode = balanced\n").expect("settings.ini");
+    let mut s = fresh(path.clone());
+    assert_eq!(boot_from(&s).known(SettingId::UpscaleQuality), Some(balanced), "the row shows what is drawn");
+    // Quality is upscaler_mode's value already: the pick must still reach rr_mode.
+    for (v, text) in [(quality, "quality"), (performance, "performance"), (balanced, "balanced")] {
+        change(&mut s, SettingId::UpscaleQuality, v).expect(text);
+        assert_eq!((wanted(&s, "upscaler_mode"), wanted(&s, "rr_mode")), (Some(text), Some(text)));
+        assert_eq!(boot_from(&s).known(SettingId::UpscaleQuality), Some(v));
+        assert_eq!(boot_from(&fresh(path.clone())).known(SettingId::UpscaleQuality), Some(v), "{text} is kept");
+    }
+    // Its own row still sets it alone, and the quality row shows it.
+    change(&mut s, SettingId::RrMode, 4).expect("performance");
+    assert_eq!((wanted(&s, "upscaler_mode"), wanted(&s, "rr_mode")), (Some("balanced"), Some("performance")));
+    assert_eq!(boot_from(&s).known(SettingId::UpscaleQuality), Some(performance));
+    // Auto is what the launchers replace with balanced: the pick is written.
+    change(&mut s, SettingId::RrMode, 0).expect("auto");
+    change(&mut s, SettingId::UpscaleQuality, quality).expect("quality");
+    assert_eq!((wanted(&s, "upscaler_mode"), wanted(&s, "rr_mode")), (Some("quality"), Some("quality")));
+    // Fixed by LARP_DLSS_RR_SCALE: the row is locked rather than without effect.
+    let mode = s.opts.iter().position(|o| o.def.key == "rr_mode").expect("rr_mode");
+    s.opts[mode].env = Some(("0.5".to_owned(), 0.5));
+    assert!(fixed(&s, SettingId::UpscaleQuality));
+    assert_eq!(apply(&mut s, SettingId::UpscaleQuality, performance), Err(HostError::Rejected));
+}
+
+#[test]
+fn the_quality_row_leaves_the_rr_mode_alone_without_ray_reconstruction() {
+    let path = scratch("no-rr-quality").join("settings.ini");
+    std::fs::write(&path, "upscaler = dlss\nupscaler_mode = performance\nrr_mode = balanced\n").expect("settings.ini");
+    let mut s = fresh(path);
+    change(&mut s, SettingId::UpscaleQuality, 2).expect("quality");
+    assert_eq!((wanted(&s, "upscaler_mode"), wanted(&s, "rr_mode")), (Some("quality"), Some("balanced")));
+    assert_eq!(boot_from(&s).known(SettingId::UpscaleQuality), Some(2));
+}
