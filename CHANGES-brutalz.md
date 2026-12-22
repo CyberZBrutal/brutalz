@@ -2,6 +2,22 @@
 
 Base: larp-more-better v0.6.3 (`af6892c`, engine `e605cbd`), unchanged apart from what is listed here.
 
+## brutalz-0.7.8 (2026-12-22)
+
+- Smoother frames and about 1 ms less latency. Once a frame one recording thread brought the view heap's changed
+  buffer views (about 1,200 in a city flight, 1.3 to 2.1 ms) up to date while three or four others stood at its lock.
+  The waiting threads now take blocks of that work and go on as soon as every view is ready
+  (`crates/larp-gpu/src/passhelp.rs`). What the pass leaves is the same. `LARP_HEAP_PASS_HELP=0` turns it off.
+- `larp.exe` is compiled with a profile of the game running (PGO, from five VIrage flights), as larp-more-better's
+  own releases are.
+- Measured on an RTX 4090 and i9-14900K at 4K native DLSS, fast-drive (VIrage), 0.7.7 (3 runs) against 0.7.8 (4 runs):
+  40.7 / 40.9 fps, 1% low 33.1 / 33.6, frames 30% over their neighbours 6.7 / 4.0 a run, latency 43.3 / 42.3 ms, its
+  99th percentile 55.3 / 53.1 ms. With the game held to six cores of the i9, PGO gave 2% more fps (39.5 / 40.3).
+- Tried and left out: `LARP_CORES=fast` and `LARP_SMT_POLICY=hybrid-auto` (more stutters), Reflex without its sleep
+  (2 fps for 8.6 ms of latency), async compute off, `LARP_HEAP_AHEAD` and `LARP_HEAP_PASS_CLAIM` (smoother, but they can
+  show a frame's old data), more recording threads on 12-thread processors (higher fps only because the game then drew
+  less of the scene).
+
 ## brutalz-0.7.7 (2026-12-21)
 
 - Headlight shadows no longer ripple. The title's 16-bit depth with stencil is hosted as D24_UNORM_S8_UINT, so one
