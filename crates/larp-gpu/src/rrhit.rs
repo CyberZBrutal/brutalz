@@ -266,28 +266,7 @@ impl<T: Clone> RingState<T> {
 // SAFETY: D3D12 objects are free-threaded.
 unsafe impl Send for RingState<ID3D12Resource> {}
 
-/// Whose rays: those of the opaque scene, or the water's own.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Rays {
-    Scene,
-    Water,
-}
-
-impl Rays {
-    /// The format the title keeps the distance in, red.
-    fn format(self) -> DXGI_FORMAT {
-        match self {
-            Rays::Scene => DXGI_FORMAT_R16G16B16A16_FLOAT,
-            Rays::Water => DXGI_FORMAT_R16G16_FLOAT,
-        }
-    }
-
-    fn rings(self) -> std::sync::MutexGuard<'static, RingState<ID3D12Resource>> {
-        static RINGS: [Mutex<RingState<ID3D12Resource>>; 2] = [const { Mutex::new(RingState::new()) }; 2];
-        RINGS[self as usize].lock().unwrap_or_else(|e| e.into_inner())
-    }
-}
-
+static RINGS: Mutex<RingState<ID3D12Resource>> = Mutex::new(RingState::new());
 static FULL_RES_REFL: AtomicBool = AtomicBool::new(false);
 
 /// Updates whether the title's stochastic reflections run at full render resolution
@@ -429,7 +408,8 @@ pub(crate) fn copy_box(active: [u32; 2]) -> D3D12_BOX {
 }
 
 pub(crate) fn invalidate_for_frame(frame: u64) {
-    Rays::Scene.rings().invalidate_for_frame(frame);
+    let mut rings = RINGS.lock().unwrap_or_else(|e| e.into_inner());
+    rings.invalidate_for_frame(frame);
 }
 
 #[allow(dead_code)]
@@ -437,14 +417,14 @@ pub(crate) fn invalidate() {
     invalidate_for_frame(crate::frame::current());
 }
 
-fn snapshot_texture(device: &ID3D12Device, size: [u32; 2], format: DXGI_FORMAT) -> Option<ID3D12Resource> {
+fn snapshot_texture(device: &ID3D12Device, size: [u32; 2]) -> Option<ID3D12Resource> {
     let desc = D3D12_RESOURCE_DESC {
         Dimension: D3D12_RESOURCE_DIMENSION_TEXTURE2D,
         Width: u64::from(size[0]),
         Height: size[1],
         DepthOrArraySize: 1,
         MipLevels: 1,
-        Format: format,
+        Format: DXGI_FORMAT_R16G16B16A16_FLOAT,
         SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
         ..Default::default()
     };
@@ -459,8 +439,7 @@ fn snapshot_texture(device: &ID3D12Device, size: [u32; 2], format: DXGI_FORMAT) 
 
 /// At the resolve's dispatch on `list`: copies the active guide region of its hit-distance
 /// texture (`source`, a title texture) into the next ring snapshot.
-pub(crate) fn snapshot(list: &HostList, rays: Rays, source: usize, cbv_refl_size: Option<[f32; 2]>, frame: u64) {
-    let invalidate_for_frame = |frame| rays.rings().invalidate_for_frame(frame);
+pub(crate) fn snapshot(list: &HostList, source: usize, cbv_refl_size: Option<[f32; 2]>, frame: u64) {
     if !wanted() || !crate::dlss::rr_active() {
         return;
     }
@@ -483,7 +462,7 @@ pub(crate) fn snapshot(list: &HostList, rays: Rays, source: usize, cbv_refl_size
     // SAFETY: a live texture's description.
     let desc = unsafe { texture.GetDesc() };
     if desc.Dimension != D3D12_RESOURCE_DIMENSION_TEXTURE2D
-        || desc.Format != rays.format()
+        || desc.Format != DXGI_FORMAT_R16G16B16A16_FLOAT
         || desc.DepthOrArraySize != 1
         || desc.SampleDesc.Count != 1
         || desc.Width < 1
@@ -493,7 +472,7 @@ pub(crate) fn snapshot(list: &HostList, rays: Rays, source: usize, cbv_refl_size
         invalidate_for_frame(frame);
         static SAID: AtomicBool = AtomicBool::new(false);
         if !SAID.swap(true, Relaxed) {
-            tracing::info!(?rays, format = desc.Format.0, width = desc.Width, height = desc.Height,
+            tracing::info!(format = desc.Format.0, width = desc.Width, height = desc.Height,
                 "DLSS Ray Reconstruction: the reflections' hit distance is not where it was looked for (no guide)");
         }
         return;
@@ -516,7 +495,7 @@ pub(crate) fn snapshot(list: &HostList, rays: Rays, source: usize, cbv_refl_size
         return;
     };
     let step = {
-        let mut rings = rays.rings();
+        let mut rings = RINGS.lock().unwrap_or_else(|e| e.into_inner());
         rings.try_acquire_existing(active, frame)
     };
     let (acquired, unused) = match step {
@@ -526,11 +505,11 @@ pub(crate) fn snapshot(list: &HostList, rays: Rays, source: usize, cbv_refl_size
             // Allocate candidate ring completely outside `RINGS.lock()` so neither
             // `CreateCommittedResource` nor partial-failure drops run under the mutex (P3-1).
             let Some(candidate): Option<Vec<ID3D12Resource>> =
-                (0..RING).map(|_| snapshot_texture(&host.device, active, rays.format())).collect()
+                (0..RING).map(|_| snapshot_texture(&host.device, active)).collect()
             else {
                 return;
             };
-            let mut rings = rays.rings();
+            let mut rings = RINGS.lock().unwrap_or_else(|e| e.into_inner());
             rings.install_and_acquire(active, frame, generation, candidate)
         }
     };
@@ -570,13 +549,12 @@ pub(crate) fn snapshot(list: &HostList, rays: Rays, source: usize, cbv_refl_size
     list.keep(&snap);
     list.hold(Box::new(copy));
     {
-        let mut rings = rays.rings();
+        let mut rings = RINGS.lock().unwrap_or_else(|e| e.into_inner());
         rings.publish(generation, seq, i, frame);
     }
-    static SAID: [AtomicBool; 2] = [const { AtomicBool::new(false) }; 2];
-    if !SAID[rays as usize].swap(true, Relaxed) {
+    static SAID: AtomicBool = AtomicBool::new(false);
+    if !SAID.swap(true, Relaxed) {
         tracing::info!(
-            ?rays,
             active = format_args!("{}x{}", active[0], active[1]),
             source = format_args!("{}x{}", source_size[0], source_size[1]),
             "DLSS Ray Reconstruction: the reflections' hit distance is taken at their temporal resolve (LARP_RR_HIT_DISTANCE)"
@@ -586,11 +564,9 @@ pub(crate) fn snapshot(list: &HostList, rays: Rays, source: usize, cbv_refl_size
 
 /// The newest snapshot paired with its active guide dimensions if captured in the current frame.
 pub(crate) fn newest() -> Option<Snapshot> {
-    newest_of(Rays::Scene, crate::frame::current())
-}
-
-pub(crate) fn newest_of(rays: Rays, frame: u64) -> Option<Snapshot> {
-    rays.rings().newest_for_frame(frame).map(|(texture, size, lease)| Snapshot { texture, size, lease })
+    let frame = crate::frame::current();
+    let rings = RINGS.lock().unwrap_or_else(|e| e.into_inner());
+    rings.newest_for_frame(frame).map(|(texture, size, lease)| Snapshot { texture, size, lease })
 }
 
 #[cfg(test)]

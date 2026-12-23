@@ -2390,18 +2390,7 @@ pub extern "system" fn dispatch(context: *mut *mut c_void, desc: *const u8) -> u
             list.hold(Box::new(feature.clone()));
             let guides = if rr {
                 let Some([Some(albedo), Some(normals), Some(specular)]) = rr_targets else { return None };
-                let (guides, view) = rr_inputs.as_ref()?;
-                let motion = (depth_inverted && ctx.flags & (FFX_DISPLAY_RESOLUTION_MV | FFX_MV_JITTERED) == 0)
-                    .then(|| input_resource(list, title_vectors))
-                    .flatten()
-                    .map(|vectors| crate::rrmotion::Inputs {
-                        of: std::ptr::from_ref(ctx) as usize,
-                        dispatch,
-                        reset,
-                        view: *view,
-                        vectors,
-                        scale,
-                    });
+                let (guides, camera) = rr_inputs.as_ref()?;
                 match crate::rrdecode::record(
                     list,
                     [albedo, normals, specular],
@@ -2410,8 +2399,7 @@ pub extern "system" fn dispatch(context: *mut *mut c_void, desc: *const u8) -> u
                     input_resource(list, title_depth),
                     planes,
                     depth_inverted,
-                    &crate::dlssfg::camera_matrices(view),
-                    motion,
+                    camera,
                 ) {
                     Ok(outputs) => Some(outputs),
                     Err(why) => {
@@ -2438,20 +2426,16 @@ pub extern "system" fn dispatch(context: *mut *mut c_void, desc: *const u8) -> u
                     }
                 }
                 let reset = feature.history.needs_reset(dispatch, reset);
-                if let (Some((outputs, given)), Some((_, view))) = (&guides, &rr_inputs) {
+                if let (Some((outputs, has_hit)), Some((_, camera))) = (&guides, &rr_inputs) {
                     let mut kept = feature.camera.lock().unwrap_or_else(|e| e.into_inner());
-                    *kept = crate::dlssfg::camera_matrices(view);
+                    *kept = *camera;
                     bind_rr_guide_params(
                         &map,
                         [outputs.albedo.as_raw(), outputs.specular.as_raw(), outputs.normal_roughness.as_raw()],
                         outputs.hit_distance.as_raw(),
                         crate::rrhit::wanted(),
-                        given.hit,
+                        *has_hit,
                         &*kept,
-                    );
-                    map.set_resource(
-                        c"GBuffer.SpecularMvec",
-                        if given.motion { outputs.motion.as_raw() } else { std::ptr::null_mut() },
                     );
                 }
                 map.set_resource(c"Color", color);
@@ -2582,7 +2566,7 @@ fn rr_inputs(
     planes: [f32; 2],
     fov: f32,
     depth_inverted: bool,
-) -> Result<(crate::gbuffer::Guides, crate::dlssfg::View), &'static str> {
+) -> Result<(crate::gbuffer::Guides, [[[f32; 4]; 4]; 2]), &'static str> {
     if RR_BROKEN.load(Relaxed) {
         return Err("a ray reconstruction call failed earlier in the run");
     }
@@ -2594,7 +2578,7 @@ fn rr_inputs(
         return Err("the guide decode pass is not compiled yet");
     }
     let guides = crate::gbuffer::guides(render)?;
-    let camera = crate::dlssfg::camera_now(planes, fov, depth_inverted)
+    let camera = crate::dlssfg::camera_matrices(planes, fov, depth_inverted)
         .ok_or(RR_NO_CAMERA)?;
     Ok((guides, camera))
 }

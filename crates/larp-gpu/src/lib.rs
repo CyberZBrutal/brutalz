@@ -65,7 +65,6 @@ mod present_queue;
 mod gbuffer;
 mod rrdecode;
 pub mod rrhit;
-mod rrmotion;
 mod rrwater;
 /// The programs of the title's depth of field, listed; nothing acts on them yet.
 pub mod dof;

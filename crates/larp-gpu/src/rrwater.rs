@@ -70,8 +70,6 @@ unsafe impl Send for RingState<Kept> {}
 pub(crate) struct Water {
     pub(crate) kept: Kept,
     pub(crate) lease: Arc<()>,
-    /// The title's frame it is of.
-    pub(crate) frame: u64,
 }
 
 static RINGS: Mutex<RingState<Kept>> = Mutex::new(RingState::new());
@@ -93,29 +91,6 @@ fn taken_by(waiting: &AtomicU64, now: u64) -> Option<u64> {
 
 pub(crate) fn is_prepass(hash: &str) -> bool {
     PREPASS.contains(&hash)
-}
-
-/// Where the prepass writes the water's rays, which come back with the distance they went: in the
-/// second root table, dwords in.
-pub(crate) const RAYS: (usize, u64) = (1, 120);
-/// The title's temporal filters of the water's reflections.
-const RESOLVES: [&str; 2] = ["9a33a94e28209a2f", "441c0b3940ddfa2d"];
-
-pub(crate) fn is_resolve(hash: &str) -> bool {
-    RESOLVES.contains(&hash)
-}
-
-/// The texture the prepass last wrote rays to, and in what frame.
-static RAYS_IN: Mutex<Option<(u64, usize)>> = Mutex::new(None);
-
-pub(crate) fn note_rays(texture: Option<usize>) {
-    *RAYS_IN.lock().unwrap_or_else(|e| e.into_inner()) = texture.map(|t| (crate::frame::current(), t));
-}
-
-/// The frame the rays in `texture` are of, if it has the water's of now.
-pub(crate) fn rays_in(texture: usize) -> Option<u64> {
-    let (frame, noted) = (*RAYS_IN.lock().unwrap_or_else(|e| e.into_inner()))?;
-    (noted == texture && crate::frame::current().wrapping_sub(frame) <= 1).then_some(frame)
 }
 
 /// `LARP_RR_WATER=0` leaves the water out of the guides.
@@ -326,7 +301,7 @@ pub(crate) fn newest(size: [u32; 2]) -> Option<Water> {
     let frame = taken_by(&WAITING, crate::frame::current())?;
     let rings = RINGS.lock().unwrap_or_else(|e| e.into_inner());
     let (kept, _, lease) = rings.newest_for_frame(frame).filter(|(_, kept, _)| *kept == size)?;
-    Some(Water { kept, lease, frame })
+    Some(Water { kept, lease })
 }
 
 #[cfg(test)]
@@ -385,15 +360,6 @@ mod tests {
         // Two in one frame.
         assert!(!second_view(&waiting, 30));
         assert!(second_view(&waiting, 30));
-    }
-
-    #[test]
-    fn rays_are_known_by_their_texture_and_frame() {
-        assert!(RESOLVES.iter().all(|h| is_resolve(h) && !is_prepass(h)));
-        note_rays(Some(7));
-        assert!(rays_in(7).is_some() && rays_in(8).is_none());
-        note_rays(None);
-        assert_eq!(rays_in(7), None);
     }
 
     #[test]
