@@ -1499,11 +1499,15 @@ impl View {
 }
 
 /// World-to-view and unjittered view-to-clip matrices (row-major, row vectors) for DLSS Ray
-/// Reconstruction (`crate::dlss`), or `None` if no matching camera record is available.
-pub(crate) fn camera_matrices(planes: [f32; 2], fov: f32, depth_inverted: bool) -> Option<[[[f32; 4]; 4]; 2]> {
+/// Reconstruction (`crate::dlss`).
+pub(crate) fn camera_matrices(view: &View) -> [[[f32; 4]; 4]; 2] {
+    [single(&view.from_world), single(&view.to_clip)]
+}
+
+/// The title's camera now, if it is the one of a dispatch with these planes and this field of view.
+pub(crate) fn camera_now(planes: [f32; 2], fov: f32, depth_inverted: bool) -> Option<View> {
     let camera = CAMERA_SOURCE.get().and_then(|read| read())?;
-    let view = View::of_parts(&camera, planes, fov, depth_inverted)?;
-    Some([single(&view.from_world), single(&view.to_clip)])
+    View::of_parts(&camera, planes, fov, depth_inverted)
 }
 
 /// A list of ours and its allocator, and our fence's value behind its

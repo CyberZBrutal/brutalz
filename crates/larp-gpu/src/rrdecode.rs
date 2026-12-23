@@ -30,7 +30,7 @@ const HEAPS: usize = 16;
 const VIEWS: u32 = 11;
 
 /// The state the outputs are in between passes and when handed over.
-const READ: D3D12_RESOURCE_STATES = D3D12_RESOURCE_STATES(
+pub(crate) const READ: D3D12_RESOURCE_STATES = D3D12_RESOURCE_STATES(
     D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE.0 | D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE.0,
 );
 
@@ -251,6 +251,7 @@ fn pass() -> Option<&'static Pass> {
             .name("larp-rr-decode-compile".into())
             .spawn(|| {
                 let _ = MADE.set(make());
+                crate::rrmotion::make();
                 crate::rrwater::make();
             });
         if spawned.is_err() {
@@ -314,7 +315,16 @@ pub(crate) struct Outputs {
     pub specular: ID3D12Resource,
     /// The reflections' hit distance in metres (R16F; `DLSSD.SpecularHitDistance`, `crate::rrhit`).
     pub hit_distance: ID3D12Resource,
+    /// The reflections' motion (RG16F, in the title's own units; `crate::rrmotion`).
+    pub motion: ID3D12Resource,
 }
+
+/// Which of the optional guides this frame has.
+pub(crate) struct Given {
+    pub hit: bool,
+    pub motion: bool,
+}
+
 // SAFETY: D3D12 objects are free-threaded.
 unsafe impl Send for Outputs {}
 // SAFETY: as above.
@@ -391,7 +401,8 @@ pub(crate) fn record(
     planes: [f32; 2],
     depth_inverted: bool,
     camera: &[[[f32; 4]; 4]; 2],
-) -> Result<(Arc<Outputs>, bool), &'static str> {
+    motion: Option<crate::rrmotion::Inputs<'_>>,
+) -> Result<(Arc<Outputs>, Given), &'static str> {
     let pass = pass().ok_or("the guide decode pass is not made (yet)")?;
     let host = crate::host::host().ok_or("no host device")?;
     let device = &host.device;
@@ -406,6 +417,7 @@ pub(crate) fn record(
                     normal_roughness: output(device, size)?,
                     specular: output(device, size)?,
                     hit_distance: output_as(device, size, DXGI_FORMAT_R16_FLOAT)?,
+                    motion: output_as(device, size, DXGI_FORMAT_R16G16_FLOAT)?,
                 });
                 // The old ones go once the lists that named them have run.
                 *slot = Some(made.clone());
@@ -539,6 +551,9 @@ pub(crate) fn record(
         l.ResourceBarrier(&outs.map(|o| crate::host::transition(o, uav, READ)));
     }
     list.hold(Box::new(outputs.clone()));
+    let motion = motion.is_some_and(|inputs| {
+        crate::rrmotion::record(list, inputs, size, &outputs, depth.zip(depth_format), hit.as_ref(), water.as_ref())
+    });
     if let Some(hit) = hit {
         list.keep(&hit.texture);
         list.hold(Box::new(hit.lease));
@@ -548,7 +563,7 @@ pub(crate) fn record(
         list.keep(&water.kept.depth);
         list.hold(Box::new(water.lease));
     }
-    Ok((outputs, has_hit))
+    Ok((outputs, Given { hit: has_hit, motion }))
 }
 
 /// The rotation of the row-vector world-to-view matrix is orthonormal.

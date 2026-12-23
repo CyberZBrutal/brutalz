@@ -750,6 +750,8 @@ pub(crate) struct HostPipeline {
     pub(crate) hair_resolve: bool,
     /// True for the title's water ray prepass (`crate::rrwater`).
     pub(crate) rr_water: bool,
+    /// It filters the water's reflections (`crate::rrwater::is_resolve`).
+    pub(crate) rr_water_resolve: bool,
     /// Whether any thread has finished binding the PSO yet.
     pub(crate) first_bind: FirstBind,
     /// What the card's time spent in it goes under (`crate::cardzones::pipeline`): made at its
@@ -1808,6 +1810,7 @@ impl HostPipeline {
                 window_mask: false,
                 hair_resolve: shaders.iter().any(|s| crate::hairtables::resolves(&s.hash)),
                 rr_water: shaders.iter().any(|s| crate::rrwater::is_prepass(&s.hash)),
+                rr_water_resolve: shaders.iter().any(|s| crate::rrwater::is_resolve(&s.hash)),
                 first_bind: FirstBind::default(),
                 card_name: std::sync::OnceLock::new(),
             });
@@ -1940,6 +1943,7 @@ impl HostPipeline {
                 window_mask: shaders.iter().any(|s| s.stage == "pixel" && s.hash == crate::draw::WINDOW_MASK_PIXEL),
                 hair_resolve: false,
                 rr_water: false,
+                rr_water_resolve: false,
                 first_bind: FirstBind::default(),
                 card_name: std::sync::OnceLock::new(),
             });
@@ -2119,6 +2123,7 @@ impl HostPipeline {
             window_mask: shaders.iter().any(|s| s.stage == "pixel" && s.hash == crate::draw::WINDOW_MASK_PIXEL),
             hair_resolve: false,
             rr_water: false,
+            rr_water_resolve: false,
             first_bind: FirstBind::default(),
             card_name: std::sync::OnceLock::new(),
             state: {
@@ -3146,6 +3151,7 @@ impl HostPipeline {
             window_mask: false,
             hair_resolve: false,
             rr_water: false,
+            rr_water_resolve: false,
             first_bind: FirstBind::default(),
             card_name: std::sync::OnceLock::new(),
         }

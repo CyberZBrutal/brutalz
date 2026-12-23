@@ -6873,6 +6873,7 @@ impl State {
             note_dropped();
             return;
         }
+        self.keep_water_rays(list, p);
         let asked = [x, y, z];
         let groups = if threads { groups_of(p, asked) } else { asked };
         let ([x, y, z], clamped) = clamp_direct_dispatch(groups, p.group_base.is_some());
@@ -10726,21 +10727,77 @@ impl State {
         else {
             return None;
         };
-        let cbv_refl_size = (|| {
-            let (cb_slot, cb_dwords) = crate::rrhit::REFL_CBV;
-            let Root::Table(cb_base) = self.roots_ref(true).get(cb_slot)? else {
+        Some((source, self.rr_reflection_size((heap_start, heap_end), own_memory)))
+    }
+
+    /// The size of the title's reflections, from the constants of the pass that filters them.
+    fn rr_reflection_size(&self, (heap_start, heap_end): (u64, u64), own_memory: bool) -> Option<[f32; 2]> {
+        let (cb_slot, cb_dwords) = crate::rrhit::REFL_CBV;
+        let Root::Table(cb_base) = self.roots_ref(true).get(cb_slot)? else {
+            return None;
+        };
+        let cb_handle = crate::rrhit::checked_descriptor_handle(*cb_base, cb_dwords, heap_start, heap_end)?;
+        let crate::descriptor::View::Constant(addr, size) = crate::descriptor::view_safe(cb_handle, own_memory)?
+        else {
+            return None;
+        };
+        crate::rrhit::read_cbv_refl_size(addr, size)
+    }
+
+    /// Before the dispatch of a filter of the water's reflections: how far their rays went is kept for
+    /// Ray Reconstruction (`crate::rrmotion`).
+    fn keep_water_rays(&self, list: &HostList, p: &HostPipeline) {
+        if !p.rr_water_resolve || !crate::rrmotion::wanted() || !crate::dlss::rr_active() {
+            return;
+        }
+        let kept = (|| {
+            let heap = match self.heaps[0] {
+                0 => return None,
+                h => crate::descriptor::heap(h as This),
+            };
+            let bounds = heap.checked_view_bounds()?;
+            let slot = crate::rrwater::RAYS.0;
+            let Root::Table(base) = self.roots_ref(true).get(slot)? else {
                 return None;
             };
-            let cb_handle =
-                crate::rrhit::checked_descriptor_handle(*cb_base, cb_dwords, heap_start, heap_end)?;
-            let crate::descriptor::View::Constant(addr, size) =
-                crate::descriptor::view_safe(cb_handle, own_memory)?
-            else {
-                return None;
+            // The texture's place in the table is not the same in both filters.
+            let of = |u: &UsedResource| {
+                if u.kind != ResourceType::Srv || u.root != RootType::Table || usize::from(u.slot) != slot {
+                    return None;
+                }
+                let dwords = u64::from(u.table_offset_dwords);
+                let handle = crate::rrhit::checked_descriptor_handle(*base, dwords, bounds.0, bounds.1)?;
+                let crate::descriptor::View::Shader(texture, _) =
+                    crate::descriptor::view_safe(handle, heap.owns_memory())?
+                else {
+                    return None;
+                };
+                Some((texture, crate::rrwater::rays_in(texture)?))
             };
-            crate::rrhit::read_cbv_refl_size(addr, size)
+            let (texture, frame) = p.stages.iter().flat_map(|s| s.translated().used.iter()).find_map(of)?;
+            Some((texture, frame, self.rr_reflection_size(bounds, heap.owns_memory())))
         })();
-        Some((source, cbv_refl_size))
+        if let Some((texture, frame, size)) = kept {
+            crate::rrhit::snapshot(list, crate::rrhit::Rays::Water, texture, size, frame);
+        }
+    }
+
+    /// The texture the water ray prepass writes its rays to.
+    fn rr_water_rays(&self) -> Option<usize> {
+        let heap = match self.heaps[0] {
+            0 => return None,
+            h => crate::descriptor::heap(h as This),
+        };
+        let (start, end) = heap.checked_view_bounds()?;
+        let (slot, dwords) = crate::rrwater::RAYS;
+        let Root::Table(base) = self.roots_ref(true).get(slot)? else {
+            return None;
+        };
+        let handle = crate::rrhit::checked_descriptor_handle(*base, dwords, start, end)?;
+        match crate::descriptor::view_safe(handle, heap.owns_memory())? {
+            crate::descriptor::View::Unordered(r, ..) | crate::descriptor::View::Shader(r, _) => Some(r),
+            _ => None,
+        }
     }
 
     /// The two textures the water ray prepass reads, each by its first mip and plane: its surface and
@@ -10986,9 +11043,12 @@ impl State {
         {
             // Disarm guard: `rrhit::snapshot` owns invalidation on any failure path from here.
             rr_guard.0 = None;
-            crate::rrhit::snapshot(list, source, cbv_refl_size, frame);
+            crate::rrhit::snapshot(list, crate::rrhit::Rays::Scene, source, cbv_refl_size, frame);
         }
         drop(rr_guard);
+        if kind == DISPATCH {
+            self.keep_water_rays(list, p);
+        }
         #[cfg(feature = "diagnostics")]
         list.note_op(|| {
             self.op_text(format!("indirect kind {kind} max {max} at {arguments:#x}"), kind == DISPATCH)
@@ -11060,6 +11120,9 @@ impl State {
         self.note_views(list, kind == DISPATCH, Some(if parts.is_some() { None } else { Some((arguments, len)) }));
         if kind == DISPATCH {
             self.local_dispatched += 1;
+            if p.rr_water && crate::rrmotion::wanted() && crate::dlss::rr_active() {
+                crate::rrwater::note_rays(self.rr_water_rays());
+            }
             // The water its ray prepass read goes to Ray Reconstruction's guides.
             if p.rr_water
                 && crate::dlss::rr_active()
