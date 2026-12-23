@@ -2,7 +2,7 @@
 
 Base: larp-more-better v0.6.3 (`af6892c`, engine `e605cbd`), unchanged apart from what is listed here.
 
-## Unreleased
+## brutalz-0.8.1 (2026-12-23)
 
 Fixes from VODKA v0.9.1 (who made each: `CREDITS.md`). The shader cache stays as it is.
 
@@ -23,6 +23,8 @@ Fixes from VODKA v0.9.1 (who made each: `CREDITS.md`). The shader cache stays as
     speeds, two pairs of captures each.
 - Already here in another form: the road's rings under headlights, the dark 8x8 blocks of local shadows (VODKA's come from
   its replacement shaders, brutalz translates the game's) and the saved draw distance on load.
+- Measured on an RTX 4090 and i9-14900K at 4K native DLSS, fast-drive (VIrage), 0.8.0 (four runs) / this (three): 40.0 /
+  40.1 fps, 1% low 32.9 / 33.0, frames 30% over their neighbours 4.8 / 4.7 a run, latency 43.0 / 43.1 ms.
 
 ## brutalz-0.8.0 (2026-12-22)
 
