@@ -78,6 +78,16 @@ Fixes of VODKA v0.9.0 ported or adapted into brutalz, with the people it names f
 | Texture release after the flag 0x40 assertion | #4312: @smasimar | `apps/larp/src/mips.rs` |
 | Null task queue handles; stale memory reservations | #5061: @Nik1313132; larp-more-better v0.8.0 | `crates/larp-hle/src/modules/xasync.rs`, `xmem.rs` |
 
+Fixes of VODKA v0.9.1:
+
+| Fix | From | Where |
+|---|---|---|
+| Two null objects in story missions | VODKA, after the LinkoArts fork of larp and clancy-larp by ka1qux | `crates/larp-loader/src/script_guard.rs` |
+| Geometry whose first upload failed | #5129: Ibn-batutta | `crates/larp-gpu/src/pieces.rs` |
+| Texture space looked for again after a refusal | #5377: Ibn-batutta | `crates/larp-gpu/src/texevents.rs` |
+| HDR10 asked for twice | VODKA | `crates/larp-gpu/src/hdr.rs` |
+| Slower look for controllers while none is there | #5225: HabibX34, tested by adwen-007 | `crates/larp-hle/src/modules/gameinput/sdl.rs` |
+
 ## Third-party notices
 
 See [`LICENSE`](LICENSE) for the `GPL-3.0-or-later` license text and [`packaging/frontier-launcher/THIRD-PARTY.txt`](packaging/frontier-launcher/THIRD-PARTY.txt) for unmodified redistributable runtime libraries, statically linked open-source libraries (`libdeflate` 1.27 under `MIT`, `libopus` 1.5.2 under `BSD-3-Clause`) and `RenoDX` (`MIT`, Carlos Lopez / `clshortfuse` and contributors).

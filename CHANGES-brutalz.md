@@ -2,6 +2,28 @@
 
 Base: larp-more-better v0.6.3 (`af6892c`, engine `e605cbd`), unchanged apart from what is listed here.
 
+## Unreleased
+
+Fixes from VODKA v0.9.1 (who made each: `CREDITS.md`). The shader cache stays as it is.
+
+- Two crashes in story missions (title+0x3de5030 when the game console mission starts, title+0x4aad563 in an entity
+  search): the script or the search goes on where it would without the missing object, instead of the game closing
+  (`LARP_SCRIPT_GUARD=0` turns it off). Not played here: whether those missions can be finished afterwards is not known.
+- Streamed geometry whose bytes could not go up to the card is served from the game's memory. It was drawn with whatever
+  its place on the card had before.
+- A texture upload is not lost when the card refuses it a new block and another thread made room meanwhile.
+- HDR10 is asked for twice before the run stays in SDR.
+- With no controller connected, one is looked for every 16 ms instead of every 1 ms. PlayStation controllers read by the
+  native reader count as connected (in VODKA's version of this they would be read every 16 ms).
+- Tried and left out, three runs each:
+  - VODKA's order for the game's real-time storage reads: level at 4K. Held to six cores, the slowest 5% of the reads
+    took 40 ms instead of 26, with 40 frames 30% over their neighbours instead of 33.
+  - Its raised priority for two storage readers: 71 such frames instead of 33 on six cores.
+  - The motion of reflections for Ray Reconstruction (`GBuffer.SpecularMvec`): no difference on night water at two camera
+    speeds, two pairs of captures each.
+- Already here in another form: the road's rings under headlights, the dark 8x8 blocks of local shadows (VODKA's come from
+  its replacement shaders, brutalz translates the game's) and the saved draw distance on load.
+
 ## brutalz-0.8.0 (2026-12-22)
 
 Fixes from VODKA v0.9.0 that brutalz was missing (who made each: `CREDITS.md`). None changes the shader cache but for the
