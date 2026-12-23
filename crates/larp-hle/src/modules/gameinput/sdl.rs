@@ -5,7 +5,8 @@
 //! not start, the pads come from XInput (`super::host`). The keyboard is
 //! read as with XInput (`host::keys`).
 //!
-//! One thread owns SDL. It starts it, then every [`TICK`] updates the pads,
+//! One thread owns SDL. It starts it, then every [`TICK`] ([`IDLE_TICK`] while
+//! no pad is open) updates the pads,
 //! opens those that came and closes those that went, writes each slot's
 //! state into a snapshot, and applies the motor speeds the title asked for.
 //! [`Sdl::pad`] reads the snapshot and never calls SDL. Pads take the lowest
@@ -44,6 +45,8 @@ use super::{
 /// a snapshot is at most this much older than SDL's state when a poll
 /// reads it.
 const TICK: Duration = Duration::from_millis(1);
+/// The period while no pad is open: only a pad coming is looked for then.
+const IDLE_TICK: Duration = Duration::from_millis(16);
 /// How long the hub's start waits for SDL to start before it gives up on it.
 const START_WAIT: Duration = Duration::from_secs(10);
 /// SDL runs a rumble for a duration; the title, as XInput, sets a speed
@@ -519,6 +522,11 @@ struct Thread<'a> {
     rumble_refused: bool,
 }
 
+/// `native`: the pads the HID reader has, which this thread publishes.
+fn period<T, N>(pads: &[Option<T>], native: &[Option<N>]) -> Duration {
+    if pads.iter().any(Option::is_some) || native.iter().any(Option::is_some) { TICK } else { IDLE_TICK }
+}
+
 /// The thread that owns SDL: starts it, tells `ready` how it went, then
 /// ticks for as long as the process runs.
 fn run(ready: SyncSender<Result<String, String>>, shared: &Shared) {
@@ -548,7 +556,7 @@ fn run(ready: SyncSender<Result<String, String>>, shared: &Shared) {
         return;
     }
     loop {
-        std::thread::sleep(TICK);
+        std::thread::sleep(period(&thread.pads, &thread.native_slots));
         thread.tick();
     }
 }
@@ -768,6 +776,18 @@ impl Thread<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_an_open_pad_is_polled_every_tick() {
+        let none = [None::<()>; PADS];
+        for slot in 0..PADS {
+            let mut pads = none;
+            pads[slot] = Some(());
+            assert_eq!(period(&pads, &none), TICK);
+            assert_eq!(period(&none, &pads), TICK);
+        }
+        assert_eq!(period(&none, &none), IDLE_TICK);
+    }
 
     #[test]
     fn sdl_leaves_supported_sony_pads_to_native_hid() {

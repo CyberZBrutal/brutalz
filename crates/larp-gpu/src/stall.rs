@@ -310,6 +310,9 @@ pub(crate) fn start() {
             loop {
                 std::thread::sleep(std::time::Duration::from_millis(100));
                 crate::host::tick();
+                if let Some(text) = NOTICE.get().and_then(|notice| notice()) {
+                    tracing::warn!("{text}");
+                }
                 if let Some((seen, steps)) = TOLD.take() {
                     tell(seen, steps);
                 }
@@ -334,6 +337,13 @@ pub(crate) fn start() {
 /// What prints every thread's stack (`larp_loader::dump_stacks`,
 /// [`stacks_with`]).
 static STACKS: std::sync::OnceLock<fn()> = std::sync::OnceLock::new();
+
+/// What to log for code that cannot do it itself (a fault handler), asked ten times a second.
+static NOTICE: std::sync::OnceLock<fn() -> Option<String>> = std::sync::OnceLock::new();
+
+pub(crate) fn notices_from(notice: fn() -> Option<String>) {
+    let _ = NOTICE.set(notice);
+}
 
 /// Keeps `dump` for [`stacks`].
 pub(crate) fn stacks_with(dump: fn()) {

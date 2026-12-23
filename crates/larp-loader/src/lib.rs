@@ -33,6 +33,7 @@ mod after;
 pub mod callhook;
 mod relocate;
 mod replay;
+mod script_guard;
 pub mod resolve;
 mod stacks;
 mod threads;
@@ -55,6 +56,7 @@ pub use replay::{MAX_ADDED, detour_found, replay_bytes, replay_dirty, replay_for
 pub use fixup_miss::report_fixup_misses;
 pub use hooks::{know_watchdog_kills, watchdog_heartbeat, watchdog_quit_flag};
 pub use resolve::{ImportResolver, Provenance, Resolution};
+pub use script_guard::{enable_script_guard, script_guard_notice};
 pub use rea_prof::{rea_profiler_frame, start_rea_profiler};
 pub use stacks::{dump_stacks, dump_stacks_on_schedule};
 pub use threads::disable_thread_calls;

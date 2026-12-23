@@ -1574,6 +1574,11 @@ pub(crate) fn removal_note() -> String {
     blobs::removal_note()
 }
 
+/// The stall observer's thread logs what `notice` gives, ten times a second (`crate::stall`).
+pub fn notices_from(notice: fn() -> Option<String>) {
+    crate::stall::notices_from(notice);
+}
+
 /// `dump` prints every thread's stack (`larp_loader::dump_stacks`); the
 /// stall observer calls it once a run, at its second report of a stall
 /// (`crate::stall`).

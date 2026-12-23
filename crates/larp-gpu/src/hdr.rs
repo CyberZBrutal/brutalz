@@ -258,7 +258,10 @@ pub(crate) fn apply_swap_chain(swap_chain: &IDXGISwapChain3, format: DXGI_FORMAT
     } else {
         DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709
     };
-    let ok = unsafe { swap_chain.SetColorSpace1(cs) }.is_ok();
+    // Asked twice for HDR10: after one passing refusal the run would stay in SDR.
+    // SAFETY: a live swap chain.
+    let set = || unsafe { swap_chain.SetColorSpace1(cs) }.is_ok();
+    let ok = set() || (want_hdr && set());
     HDR_ACTIVE.store(want_hdr && ok, Ordering::Relaxed);
     if want_hdr {
         if ok {

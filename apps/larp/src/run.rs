@@ -284,6 +284,15 @@ pub fn run(
     larp_hle::runtime::use_console_timers();
     // Every thread's stack when the title stops for good (the stall observer).
     larp_hle::modules::d3d12x::stacks_at_stall(larp_loader::dump_stacks);
+    // The fault handler only counts; the stall observer's thread asks for what to log.
+    if std::env::var("LARP_SCRIPT_GUARD").is_ok_and(|v| v.trim() == "0") {
+        tracing::info!("script guard off");
+    } else if larp_loader::enable_script_guard(&hash, image.base()) {
+        larp_hle::modules::d3d12x::notices_from(larp_loader::script_guard_notice);
+        tracing::info!("script guard on");
+    } else {
+        tracing::info!("script guard off: not the title image it knows");
+    }
     larp_core::phase::init();
     larp_core::flight::init();
     larp_loader::start_rea_profiler(image.base(), image.info().size_of_image as usize);
