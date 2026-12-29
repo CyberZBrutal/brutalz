@@ -88,6 +88,19 @@ Fixes of VODKA v0.9.1:
 | HDR10 asked for twice | VODKA | `crates/larp-gpu/src/hdr.rs` |
 | Slower look for controllers while none is there | #5225: HabibX34, tested by adwen-007 | `crates/larp-hle/src/modules/gameinput/sdl.rs` |
 
+## From larp-more-better v0.9.1 and Vodka Continued 1.1.x
+
+Both GPL-3.0-or-later. [Vodka Continued](https://codefloe.com/ClemEsBot1/vodka-continued) carries on VODKA.
+
+| Fix | From | Where |
+|---|---|---|
+| Frame pools asked before their set-up, the frame stall break, missing script lists | Vodka Continued 2bfc261 by Sanjxz, after Darner by trustno1-coder | `crates/larp-loader/src/pool_guard.rs` |
+| Particle dispatches held to a limit (device removed in explosions) | Vodka Continued #17, #25: samblian | `crates/larp-gpu/src/indirect.rs`, `draw.rs` |
+| A pipeline's first bind waits for those with a shader in common | Vodka Continued 06f72da | `crates/larp-gpu/src/pipeline/host.rs` |
+| The save's buffer deadline in milliseconds | larp-more-better v0.9.1 | `apps/larp/src/buffer_deadline.rs` |
+| Eight slots for the audio commands of a frame | larp-more-better v0.9.1 | `apps/larp/src/audio_cmd_ring.rs` |
+| Time limit a frame for texture level jobs | larp-more-better v0.9.1 | `apps/larp/src/mips.rs` |
+
 ## Third-party notices
 
 See [`LICENSE`](LICENSE) for the `GPL-3.0-or-later` license text and [`packaging/frontier-launcher/THIRD-PARTY.txt`](packaging/frontier-launcher/THIRD-PARTY.txt) for unmodified redistributable runtime libraries, statically linked open-source libraries (`libdeflate` 1.27 under `MIT`, `libopus` 1.5.2 under `BSD-3-Clause`) and `RenoDX` (`MIT`, Carlos Lopez / `clshortfuse` and contributors).
