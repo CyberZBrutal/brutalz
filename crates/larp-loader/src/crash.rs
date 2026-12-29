@@ -367,7 +367,10 @@ unsafe extern "system" fn handler(info: *mut EXCEPTION_POINTERS) -> i32 {
         }
     }
     // SAFETY: the system passed a non-null record and the faulting thread's context.
-    if unsafe { crate::script_guard::recover(&*pointers.ExceptionRecord, &mut *pointers.ContextRecord) } {
+    if unsafe {
+        crate::script_guard::recover(&*pointers.ExceptionRecord, &mut *pointers.ContextRecord)
+            || crate::pool_guard::recover(&*pointers.ExceptionRecord, &mut *pointers.ContextRecord)
+    } {
         return -1; // EXCEPTION_CONTINUE_EXECUTION
     }
     // SAFETY: the system passes valid exception pointers.

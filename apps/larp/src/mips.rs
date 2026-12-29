@@ -612,6 +612,80 @@ fn set_levels(handle: u64, first: u32) {
 /// drops, then its loads, then the count and the job moved to the reading
 /// list, stamped with the reader's issued sequence.
 extern "system" fn residency_update(job: u64) -> u64 {
+    let began = std::time::Instant::now();
+    let issued = update_residency(job);
+    defer_next_job(at(), began.elapsed().as_micros() as u64);
+    issued
+}
+
+/// The most time the jobs of one frame take on the render thread before the next one waits for the next frame. At
+/// least one job runs in each. `LARP_MIPS_FRAME_BUDGET_US` changes it, 0 is no limit. From larp-more-better 0.9.1
+/// (GPL-3.0-or-later).
+const FRAME_BUDGET_US: u64 = 3_000;
+
+fn frame_budget_us() -> u64 {
+    static BUDGET: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+    *BUDGET.get_or_init(|| {
+        std::env::var("LARP_MIPS_FRAME_BUDGET_US").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(FRAME_BUDGET_US)
+    })
+}
+
+/// The frame in the upper half and the microseconds its jobs took in the lower.
+struct FrameBudget(std::sync::atomic::AtomicU64);
+
+impl FrameBudget {
+    /// Adds a job of `us` in `frame`. Whether the frame's jobs have taken `budget` or more.
+    fn spent(&self, budget: u64, frame: u32, us: u64) -> bool {
+        use std::sync::atomic::Ordering::Relaxed;
+        if budget == 0 || frame == 0 {
+            return false;
+        }
+        let before = self.0.load(Relaxed);
+        let same = if (before >> 32) as u32 == frame { before as u32 } else { 0 };
+        let now = same.saturating_add(us.min(u64::from(u32::MAX)) as u32);
+        // One thread at a time: the caller holds the title's lock.
+        self.0.store(u64::from(frame) << 32 | u64::from(now), Relaxed);
+        u64::from(now) >= budget
+    }
+}
+
+/// Jobs that waited a frame since the start, for the log.
+static DEFERRED_JOBS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+fn defer_next_job(t: &At, us: u64) {
+    static SPENT: FrameBudget = FrameBudget(std::sync::atomic::AtomicU64::new(0));
+    // SAFETY: the title's frame count, its list of waiting jobs and a job of it, under the title's lock, which its
+    // caller of `residency_update` holds.
+    unsafe {
+        let frame = get::<u32>(t.g(t.m.globals.render_frame));
+        if larp_core::flight::present_count() == 0 || !SPENT.spent(frame_budget_us(), frame, us) {
+            return;
+        }
+        let next = get::<usize>(t.g(t.m.globals.jobs_pending));
+        // A flush runs every job whatever its frame. One that waits for a later frame keeps it.
+        if next != 0 && get::<u32>(next + 0x88) <= frame && frame != u32::MAX {
+            put::<u32>(next + 0x88, frame + 1);
+            let n = DEFERRED_JOBS.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+            if n.is_power_of_two() {
+                tracing::info!("mips: {n} jobs waited a frame for the time the frame's others took");
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn a_frame_s_jobs_stop_at_the_budget_and_the_next_frame_starts_anew() {
+    let b = FrameBudget(std::sync::atomic::AtomicU64::new(0));
+    assert!(!b.spent(0, 10, 9_000) && !b.spent(3_000, 0, 9_000));
+    assert!(!b.spent(3_000, 10, 1_200) && !b.spent(3_000, 10, 1_799));
+    assert!(b.spent(3_000, 10, 1));
+    assert!(!b.spent(3_000, 11, 2_999));
+    assert!(b.spent(3_000, 12, u64::MAX));
+    assert!(!b.spent(3_000, 13, 0));
+}
+
+fn update_residency(job: u64) -> u64 {
     let t = at();
     let job = job as usize;
     let mut counter: i32 = 0;

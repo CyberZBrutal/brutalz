@@ -745,6 +745,8 @@ pub(crate) struct HostPipeline {
     /// True for `PS_DistantWindowEmissivesDeferred`, whose indirect draws
     /// read what their culling dispatch wrote (`Wait::WindowMask`).
     pub(crate) window_mask: bool,
+    /// True for the particles' sprite pass, whose dispatches are bounded (`crate::indirect::PARTICLES`).
+    pub(crate) particles: bool,
     /// True for the hair resolve, whose table names the two hair colour
     /// textures (`crate::hairtables`).
     pub(crate) hair_resolve: bool,
@@ -766,14 +768,17 @@ pub(crate) struct HostPipeline {
 /// D3D12 allows the overlap; the driver presumably finishes per-PSO work on
 /// its first bind and does not guard that against a second thread. One thread
 /// binds first while the others for that PSO wait; every later bind costs one
-/// acquire load. The locks are striped by PSO address, so first binds of
-/// different PSOs mostly still run in parallel. `LARP_PSO_FIRST_BIND_LOCK=0`
-/// turns this off. From VODKA v0.9.0 (its #2656 by HombaGay420).
+/// acquire load. PSOs made of one shader can share the driver's object, and
+/// the fault kept coming with a lock per PSO (RTX 5060 and 5060 Ti, 621.47,
+/// DLSS frame generation), so the locks are by shader: first binds of PSOs
+/// with none in common mostly still run in parallel.
+/// `LARP_PSO_FIRST_BIND_LOCK=0` turns this off. From VODKA v0.9.0 (its #2656
+/// by HombaGay420), by shader from Vodka Continued 1.1.2 (06f72da).
 #[derive(Default)]
 pub(crate) struct FirstBind(std::sync::atomic::AtomicBool);
 
 /// Lock stripes for [`FirstBind`]: a power of two.
-const FIRST_BIND_STRIPES: usize = 64;
+const FIRST_BIND_STRIPES: usize = 256;
 static FIRST_BIND_LOCKS: [std::sync::Mutex<()>; FIRST_BIND_STRIPES] =
     [const { std::sync::Mutex::new(()) }; FIRST_BIND_STRIPES];
 
@@ -787,24 +792,44 @@ fn first_bind_lock_enabled() -> bool {
     })
 }
 
+/// The stripes of a PSO at `key` made of `shaders` (`[vertex <hash>, pixel <hash>]`), in the one order every thread
+/// takes them in.
+fn first_bind_stripes(key: usize, shaders: &str) -> Vec<usize> {
+    // The low bits of an address are alignment: mix it first.
+    let stripe = |key: u64| (key.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 56) as usize & (FIRST_BIND_STRIPES - 1);
+    let mut all: Vec<usize> = shaders
+        .split(|c: char| !c.is_ascii_hexdigit())
+        .filter(|hash| hash.len() == 16)
+        .filter_map(|hash| u64::from_str_radix(hash, 16).ok())
+        .map(stripe)
+        .collect();
+    if all.is_empty() {
+        all.push(stripe(key as u64 >> 4));
+    }
+    all.sort_unstable();
+    all.dedup();
+    all
+}
+
 impl FirstBind {
-    /// Runs `bind` for the object at `key`: under its stripe's lock until a
-    /// first bind of it has returned, then without any lock.
+    /// Runs `bind` for the object at `key`, made of `shaders`: under its stripes' locks until a first bind of it
+    /// has returned, then without any lock.
     #[inline]
-    pub(crate) fn run<R>(&self, key: usize, bind: impl FnOnce() -> R) -> R {
+    pub(crate) fn run<R>(&self, key: usize, shaders: &str, bind: impl FnOnce() -> R) -> R {
         // Acquire: whatever the finished first bind did happens before ours.
         if self.0.load(std::sync::atomic::Ordering::Acquire) || !first_bind_lock_enabled() {
             return bind();
         }
-        self.run_locked(key, bind)
+        self.run_locked(key, shaders, bind)
     }
 
     #[cold]
     #[inline(never)]
-    fn run_locked<R>(&self, key: usize, bind: impl FnOnce() -> R) -> R {
-        // The low bits of the address are alignment: mix it first.
-        let stripe = ((key as u64 >> 4).wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 58) as usize & (FIRST_BIND_STRIPES - 1);
-        let _held = FIRST_BIND_LOCKS[stripe].lock().unwrap_or_else(|e| e.into_inner());
+    fn run_locked<R>(&self, key: usize, shaders: &str, bind: impl FnOnce() -> R) -> R {
+        let _held: Vec<_> = first_bind_stripes(key, shaders)
+            .into_iter()
+            .map(|s| FIRST_BIND_LOCKS[s].lock().unwrap_or_else(|e| e.into_inner()))
+            .collect();
         let result = bind();
         self.0.store(true, std::sync::atomic::Ordering::Release);
         result
@@ -823,7 +848,7 @@ fn first_binds_of_one_pso_never_overlap_and_later_ones_skip_the_lock() {
                 start.wait();
                 // Only binds that began before the first one was done are held apart.
                 let locked = !first.0.load(SeqCst);
-                first.run(0x1000, || {
+                first.run(0x1000, "", || {
                     if locked && !first.0.load(SeqCst) {
                         most.fetch_max(inside.fetch_add(1, SeqCst) + 1, SeqCst);
                         std::thread::sleep(std::time::Duration::from_millis(5));
@@ -837,7 +862,33 @@ fn first_binds_of_one_pso_never_overlap_and_later_ones_skip_the_lock() {
     assert!(first.0.load(SeqCst));
     // A later bind does not take the lock: it runs with the stripe held.
     let _all: Vec<_> = FIRST_BIND_LOCKS.iter().map(|l| l.lock().unwrap()).collect();
-    assert_eq!(first.run(0x1000, || 7), 7);
+    assert_eq!(first.run(0x1000, "", || 7), 7);
+}
+
+#[cfg(test)]
+#[test]
+fn first_binds_of_different_psos_with_one_shader_never_overlap() {
+    use std::sync::atomic::{AtomicU32, Ordering::SeqCst};
+    let names = ["[vertex 00000000000000aa, pixel 00000000000000bb]", "[vertex 00000000000000cc, pixel 00000000000000bb]"];
+    let (inside, most) = (AtomicU32::new(0), AtomicU32::new(0));
+    let start = std::sync::Barrier::new(8);
+    std::thread::scope(|s| {
+        for i in 0..8usize {
+            let (inside, most, start) = (&inside, &most, &start);
+            s.spawn(move || {
+                start.wait();
+                FirstBind::default().run(0x1000 + i * 0x100, names[i % 2], || {
+                    most.fetch_max(inside.fetch_add(1, SeqCst) + 1, SeqCst);
+                    std::thread::sleep(std::time::Duration::from_millis(3));
+                    inside.fetch_sub(1, SeqCst);
+                });
+            });
+        }
+    });
+    assert_eq!(most.load(SeqCst), 1);
+    let two = first_bind_stripes(1, names[0]);
+    assert!(two.len() <= 2 && two.is_sorted());
+    assert_eq!(first_bind_stripes(0x1000, "no hash"), first_bind_stripes(0x1000, ""));
 }
 
 /// Thread-safe negative fallback cache for mesh pipelines whose shader
@@ -1806,6 +1857,7 @@ impl HostPipeline {
                 quad_stage: false,
                 exposure_wait: shaders.iter().any(|s| s.hash == "214cae4f6e1ef745"),
                 window_mask: false,
+                particles: false,
                 hair_resolve: shaders.iter().any(|s| crate::hairtables::resolves(&s.hash)),
                 rr_water: shaders.iter().any(|s| crate::rrwater::is_prepass(&s.hash)),
                 first_bind: FirstBind::default(),
@@ -1937,6 +1989,7 @@ impl HostPipeline {
                 fast_bind_const_only,
                 quad_stage: quad_stage.is_some(),
                 exposure_wait: false,
+                particles: shaders.iter().any(|s| s.hash == crate::indirect::PARTICLES),
                 window_mask: shaders.iter().any(|s| s.stage == "pixel" && s.hash == crate::draw::WINDOW_MASK_PIXEL),
                 hair_resolve: false,
                 rr_water: false,
@@ -2116,6 +2169,7 @@ impl HostPipeline {
             fast_bind_const_only,
             quad_stage: quad_stage.is_some(),
             exposure_wait: false,
+            particles: shaders.iter().any(|s| s.hash == crate::indirect::PARTICLES),
             window_mask: shaders.iter().any(|s| s.stage == "pixel" && s.hash == crate::draw::WINDOW_MASK_PIXEL),
             hair_resolve: false,
             rr_water: false,
@@ -3144,6 +3198,7 @@ impl HostPipeline {
             quad_stage: false,
             exposure_wait: false,
             window_mask: false,
+            particles: false,
             hair_resolve: false,
             rr_water: false,
             first_bind: FirstBind::default(),

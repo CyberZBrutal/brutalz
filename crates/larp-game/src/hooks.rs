@@ -3,6 +3,13 @@
 //! checks before it writes, and what it moves), and what the function
 //! means to us. Offsets are for one exact executable.
 
+/// See [`Hooks::buffer_request`].
+#[derive(Debug, Clone, Copy)]
+pub struct BufferRequest {
+    pub request: Function,
+    pub expired: Function,
+}
+
 /// A title function to detour.
 #[derive(Debug, Clone, Copy)]
 pub struct Function {
@@ -1344,6 +1351,9 @@ pub struct Hooks {
     /// earlier is followed by a new one. With 100h the constants lie on
     /// 256 bytes, which a constant buffer view on the PC must.
     pub constant_alignments: &'static [usize],
+    /// The request for a buffer with a deadline, counted in frames, and the question whether it has passed
+    /// (`apps/larp` `buffer_deadline`): the save waits for its buffer with them.
+    pub buffer_request: Option<BufferRequest>,
 }
 
 /// Hot spinlock, MPMC job-queue pop, and transient-heap contention fixes
@@ -1381,6 +1391,10 @@ const HOOKS: &[Hooks] = &[Hooks {
         default_compare: 0x10_A330,
     }),
     constant_alignments: &[0x4D9_F530, 0x4EE_CCD0, 0x3_78DD, 0x4_C11D, 0x248_D6ED, 0x248_D79D],
+    buffer_request: Some(BufferRequest {
+        request: Function { rva: 0x142_0E90, entry: &[0x41, 0x57, 0x41, 0x56, 0x56], rip_relative: &[] },
+        expired: Function { rva: 0x259_67D0, entry: &[0x56, 0x48, 0x83, 0xEC, 0x20], rip_relative: &[] },
+    }),
     pieces: Some(Pieces {
         create: Function {
             rva: 0x006_DC20,

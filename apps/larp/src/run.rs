@@ -288,10 +288,16 @@ pub fn run(
     if std::env::var("LARP_SCRIPT_GUARD").is_ok_and(|v| v.trim() == "0") {
         tracing::info!("script guard off");
     } else if larp_loader::enable_script_guard(&hash, image.base()) {
-        larp_hle::modules::d3d12x::notices_from(larp_loader::script_guard_notice);
+        larp_hle::modules::d3d12x::notices_from(larp_loader::guard_notice);
         tracing::info!("script guard on");
     } else {
         tracing::info!("script guard off: not the title image it knows");
+    }
+    if std::env::var("LARP_POOL_GUARD").is_ok_and(|v| v.trim() == "0") {
+        tracing::info!("pool guard off");
+    } else if larp_loader::enable_pool_guard(&hash, image.base()) {
+        larp_hle::modules::d3d12x::notices_from(larp_loader::guard_notice);
+        tracing::info!("pool guard on");
     }
     larp_core::phase::init();
     larp_core::flight::init();
@@ -304,6 +310,10 @@ pub fn run(
     crate::hooks::constant_uploads(&hash, image.base());
     crate::hooks::fence_wait(&hash, image.base());
     crate::hooks::audio_mix_unlock(&hash, image.base());
+    if larp_game::hooks::hooks(&hash).is_some() {
+        crate::audio_cmd_ring::start(image.base());
+    }
+    crate::buffer_deadline::install(&hash, image.base())?;
     crate::hooks::capacities(&hash, image.base());
     crate::hooks::range_allocator(&hash, image.base());
     // More parallel-for batch contexts (prevents `int3` at title+0x8F67E7, LARP_JOBPOOL_SCALE=4)

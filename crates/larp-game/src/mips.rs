@@ -222,6 +222,8 @@ pub struct Globals {
     pub slots: usize,
     /// `g_tex_mip_jobs_pending` and `g_tex_mip_jobs_reading` with its tail.
     pub jobs_pending: usize,
+    /// The render thread's frame count: a job runs from the frame at its +0x88 on.
+    pub render_frame: usize,
     pub jobs_reading: usize,
     pub jobs_reading_tail: usize,
     /// `word_14A943AB8`: a texture is tracked (has a resource object of
@@ -428,6 +430,7 @@ const MIPS: &[Mips] = &[Mips {
         classes: 0x9C3_E1D0,
         slots: 0x9C3_E108,
         jobs_pending: 0x9C3_D808,
+        render_frame: 0xA94_37AC,
         jobs_reading: 0x9C3_D818,
         jobs_reading_tail: 0x9C3_D820,
         tracked: 0xA94_3AB8,

@@ -5,6 +5,8 @@
 
 mod advisor;
 mod agility;
+mod audio_cmd_ring;
+mod buffer_deadline;
 mod census;
 mod copyback;
 #[cfg(windows)]

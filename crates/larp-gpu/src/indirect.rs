@@ -448,6 +448,52 @@ pub(crate) fn bound_split(list: &HostList, src: (&ID3D12Resource, u64)) -> Optio
     clamp_into_at(list, c, (&dst, at), budget, src, None, spec, IN_PARTS).then_some((dst, at))
 }
 
+/// The program whose dispatches are always held to the clamp's limits, direct and indirect:
+/// `ptfx_CS_PreRenderViewportSprite`. Device removals during explosions ended in it, once behind each kind of
+/// dispatch. From Vodka Continued 1.1.0 (its #17 and #25 by samblian, GPL-3.0-or-later).
+pub(crate) const PARTICLES: &str = "186de5778eb555c8";
+
+/// The most groups of one dispatch, as the clamp has it (`GROUPS` in [`SOURCE`]); one of more runs empty.
+const MOST_GROUPS: u64 = 1 << 20;
+
+/// What [`bound_records`] makes of one record, for a direct dispatch: at most [`PART`] groups an axis, and none at
+/// all past [`MOST_GROUPS`].
+pub(crate) fn cap_direct(groups: [u32; 3]) -> [u32; 3] {
+    let groups = groups.map(|n| n.min(PART));
+    // Three axes of 16 bits each: the product fits.
+    let all: u64 = groups.into_iter().map(u64::from).product();
+    if all > MOST_GROUPS { [0; 3] } else { groups }
+}
+
+/// Records, in `list`, the clamp of `records` dispatch records at `src` into its scratch buffer, with the caller's
+/// stride and count buffer kept. Where the clamped records are.
+pub(crate) fn bound_records(
+    list: &HostList,
+    src: (&ID3D12Resource, u64),
+    stride: u32,
+    records: u32,
+    count: Option<(&ID3D12Resource, u64)>,
+) -> Option<(ID3D12Resource, u64)> {
+    let spec = (2, stride, records);
+    let bytes = validate_layout(spec, src.1, count.map(|(_, off)| off))?;
+    let (c, budget) = (clamp()?, list.budget()?);
+    let (dst, at) = list.indirect_slot(bytes)?;
+    clamp_into_at(list, c, (&dst, at), budget, src, count, spec, 0).then_some((dst, at))
+}
+
+#[cfg(test)]
+#[test]
+fn a_runaway_particle_dispatch_runs_empty_and_a_normal_one_as_asked() {
+    assert!(SOURCE.contains("GROUPS = 1u << 20"));
+    for kept in [[1, 1, 1], [0, 1, 1], [PART, 1, 1], [1024, 1024, 1]] {
+        assert_eq!(cap_direct(kept), kept);
+    }
+    assert_eq!(cap_direct([PART + 1, 1, 1]), [PART, 1, 1]);
+    for runaway in [[u32::MAX; 3], [PART, 17, 1], [1024, 1024, 2]] {
+        assert_eq!(cap_direct(runaway), [0; 3], "{runaway:?}");
+    }
+}
+
 /// Bits of the clamp's `has_count`.
 const IN_PARTS: u32 = 4;
 /// The check of a record executed as made ([`record_check`]).

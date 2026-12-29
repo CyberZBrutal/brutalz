@@ -26,10 +26,10 @@ use windows_sys::Win32::Foundation::EXCEPTION_ACCESS_VIOLATION;
 use windows_sys::Win32::System::Diagnostics::Debug::{CONTEXT, EXCEPTION_RECORD, ReadProcessMemory, WriteProcessMemory};
 use windows_sys::Win32::System::Threading::GetCurrentProcess;
 
-const TITLE_HASH: &str = "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93";
+pub(crate) const TITLE_HASH: &str = "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93";
 const LOAD_RVA: usize = 0x3de5030;
 
-fn read<const N: usize>(address: usize) -> Option<[u8; N]> {
+pub(crate) fn read<const N: usize>(address: usize) -> Option<[u8; N]> {
     let mut bytes = [0; N];
     let mut copied = 0;
     // SAFETY: the OS checks the source range; the destination is a live N-byte array.
@@ -39,7 +39,7 @@ fn read<const N: usize>(address: usize) -> Option<[u8; N]> {
     (ok != 0 && copied == N).then_some(bytes)
 }
 
-fn word(address: usize) -> Option<usize> {
+pub(crate) fn word(address: usize) -> Option<usize> {
     read(address).map(usize::from_le_bytes)
 }
 
@@ -114,7 +114,7 @@ fn search_code(base: usize) -> bool {
 }
 
 /// Whether the image has `code` at `rva` now.
-fn has<const N: usize>(base: usize, rva: usize, code: [u8; N]) -> bool {
+pub(crate) fn has<const N: usize>(base: usize, rva: usize, code: [u8; N]) -> bool {
     base.checked_add(rva).and_then(read) == Some(code)
 }
 

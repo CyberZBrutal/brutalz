@@ -862,6 +862,11 @@ pub fn on_present_end(now: u64, draws: u64, pso_wait_us: u64, rt_compact_count: 
     }
 }
 
+/// Completed presents so far, 0 before the first.
+pub fn present_count() -> u64 {
+    ACTIVE.present_id.load(Ordering::Relaxed)
+}
+
 /// Lightweight always-on hitch counters for driving telemetry:
 /// `[over_33ms, pre_submit_over_20ms, max_frame_gap_us, max_pre_submit_us, dumps_completed]`.
 pub fn driving_counts() -> [u64; 5] {
