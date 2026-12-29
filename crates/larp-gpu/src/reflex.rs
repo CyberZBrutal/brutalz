@@ -542,6 +542,53 @@ fn publish_driver(driver: &Driver, before: &Driver, want: Setting, api: Option<&
     }
 }
 
+/// Whether the driver's sleep also weighs the submissions within a frame
+/// (`bUseMinQueueTime`): `LARP_REFLEX_MIN_QUEUE=1`. It may raise the frame rate at the
+/// price of some latency, so it is off unless asked for.
+fn min_queue_wanted() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| {
+        let on = std::env::var("LARP_REFLEX_MIN_QUEUE")
+            .is_ok_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "on" | "true" | "yes"));
+        if on {
+            tracing::info!("Reflex: bUseMinQueueTime asked for (LARP_REFLEX_MIN_QUEUE=1)");
+        }
+        on
+    })
+}
+
+/// Gives the driver a sleep mode; one that refuses `bUseMinQueueTime` gets the mode without it.
+fn give_sleep_mode(set: SetSleepMode, device: usize, mode: &mut SleepMode) -> i32 {
+    // SAFETY: the host device and a structure of the version it names. The
+    // mode is the device's: a swap chain made later takes it.
+    let status = unsafe { set(device as *mut c_void, mode) };
+    if status == 0 || mode.use_min_queue_time == 0 {
+        return status;
+    }
+    mode.use_min_queue_time = 0;
+    tracing::info!(status, "Reflex: the driver does not take bUseMinQueueTime; the mode is given without it");
+    // SAFETY: as above.
+    unsafe { set(device as *mut c_void, mode) }
+}
+
+/// Streamline's options have no `bUseMinQueueTime`: the mode it set is given again with it.
+fn min_queue_behind_streamline(s: Setting) {
+    if !min_queue_wanted() {
+        return;
+    }
+    let (Some(host), Some(set)) = (crate::host::host(), crate::nvapi::query_interface(SET_SLEEP_MODE)) else { return };
+    // SAFETY: NVAPI's function of that number, with its signature from NVAPI's header.
+    let set = unsafe { std::mem::transmute::<*const c_void, SetSleepMode>(set) };
+    let mut mode = sleep_mode(true, s.mode == Mode::Boost as u8, s.interval_us);
+    // As Streamline gives it (`use_markers_to_optimize: false`).
+    mode.use_markers = 0;
+    let status = give_sleep_mode(set, host.device.as_raw() as usize, &mut mode);
+    static SAID: std::sync::Once = std::sync::Once::new();
+    SAID.call_once(|| {
+        tracing::info!(status, min_queue = mode.use_min_queue_time, "Reflex: Streamline's sleep mode given again with bUseMinQueueTime");
+    });
+}
+
 fn sleep_mode(on: bool, boost: bool, interval_us: u32) -> SleepMode {
     SleepMode {
         version: version::<SleepMode>(),
@@ -549,7 +596,7 @@ fn sleep_mode(on: bool, boost: bool, interval_us: u32) -> SleepMode {
         boost: u8::from(boost),
         minimum_interval_us: interval_us,
         use_markers: 1,
-        use_min_queue_time: 0,
+        use_min_queue_time: u8::from(on && min_queue_wanted()),
         reserved: [0; 30],
     }
 }
@@ -562,9 +609,7 @@ type SetSleepMode = unsafe extern "C" fn(*mut c_void, *mut SleepMode) -> i32;
 
 fn nvapi_set(set: SetSleepMode, device: usize, s: Setting) -> i32 {
     let mut mode = sleep_mode(s.on(), s.mode == Mode::Boost as u8, s.interval_us);
-    // SAFETY: the host device and a structure of the version it names. The
-    // mode is the device's: a swap chain made later takes it.
-    unsafe { set(device as *mut c_void, &mut mode) }
+    give_sleep_mode(set, device, &mut mode)
 }
 
 fn send_to(api: Option<&Result<Api, String>>, s: Setting) -> i32 {
@@ -581,7 +626,11 @@ fn send_to(api: Option<&Result<Api, String>>, s: Setting) -> i32 {
 }
 
 fn send(api: &Api, s: Setting) -> i32 {
-    route(s, api.streamline, crate::skodar::reflex_mode, crate::slfg::reflex_set, |s| nvapi_set(api.set_sleep_mode, api.device, s))
+    let status = route(s, api.streamline, crate::skodar::reflex_mode, crate::slfg::reflex_set, |s| nvapi_set(api.set_sleep_mode, api.device, s));
+    if status == 0 && s.on() && api.streamline {
+        min_queue_behind_streamline(s);
+    }
+    status
 }
 
 fn route(

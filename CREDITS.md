@@ -100,6 +100,8 @@ Both GPL-3.0-or-later. [Vodka Continued](https://codefloe.com/ClemEsBot1/vodka-c
 | The save's buffer deadline in milliseconds | larp-more-better v0.9.1 | `apps/larp/src/buffer_deadline.rs` |
 | Eight slots for the audio commands of a frame | larp-more-better v0.9.1 | `apps/larp/src/audio_cmd_ring.rs` |
 | Time limit a frame for texture level jobs | larp-more-better v0.9.1 | `apps/larp/src/mips.rs` |
+| Borderless window in the picture's own shape, black behind it | larp-more-better v0.9.1 | `crates/larp-gpu/src/host.rs` |
+| Reflex minimum queue time (off here) | larp-more-better v0.9.1 | `crates/larp-gpu/src/reflex.rs` |
 
 ## Third-party notices
 

@@ -105,6 +105,25 @@ fn cvv_asked() -> bool {
     ASKED.load(Ordering::Relaxed)
 }
 
+/// NVAPI's function of a number, of a driver that has it (NVAPI initialised once, `nvapi64.dll` kept loaded).
+pub(crate) fn query_interface(id: u32) -> Option<*const c_void> {
+    static QUERY: OnceLock<Option<QueryInterfaceFn>> = OnceLock::new();
+    let query = (*QUERY.get_or_init(|| {
+        // SAFETY: as [`api`]: a terminated name from System32, NVAPI's one export with its published
+        // signature, and its initialisation, which takes nothing and may be asked for again.
+        unsafe {
+            let dll = LoadLibraryExW(w!("nvapi64.dll"), None, LOAD_LIBRARY_SEARCH_SYSTEM32).ok()?;
+            let raw = GetProcAddress(dll, PCSTR::from_raw(c"nvapi_QueryInterface".as_ptr().cast()))?;
+            let query = std::mem::transmute::<unsafe extern "system" fn() -> isize, QueryInterfaceFn>(raw);
+            let init = query(ID_INITIALIZE);
+            (!init.is_null() && std::mem::transmute::<*mut c_void, InitializeFn>(init)() == 0).then_some(query)
+        }
+    }))?;
+    // SAFETY: takes a function's number and returns the function or null.
+    let f = unsafe { query(id) };
+    (!f.is_null()).then_some(f.cast_const())
+}
+
 /// Dynamically load `nvapi64.dll` from `System32`, initialise NVAPI once, and resolve the CVV
 /// entry points. The module handle is intentionally kept loaded for the lifetime of the process.
 fn api() -> Option<&'static NvApi> {
