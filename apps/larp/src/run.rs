@@ -293,6 +293,13 @@ pub fn run(
     } else {
         tracing::info!("script guard off: not the title image it knows");
     }
+    if std::env::var("LARP_POOL_WAIT").is_ok_and(|v| v.trim() == "0") {
+        tracing::info!("frame pool wait off");
+    } else if larp_loader::enable_pool_wait(&hash, image.base()) {
+        tracing::info!("frame pool wait on");
+    } else {
+        tracing::info!("frame pool wait off: not the title image it knows");
+    }
     larp_core::phase::init();
     larp_core::flight::init();
     larp_loader::start_rea_profiler(image.base(), image.info().size_of_image as usize);

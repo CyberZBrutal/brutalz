@@ -26,6 +26,7 @@ mod crash;
 mod detour;
 mod fixup_miss;
 mod hooks;
+mod pool_wait;
 pub mod prepare;
 mod rea_prof;
 pub mod ps5_rumble;
@@ -50,6 +51,7 @@ pub use crash::{
 };
 pub use after::call_after;
 pub use detour::{DetourError, call_site, call_stub, detour, near_data, patch, replace};
+pub use pool_wait::enable_pool_wait;
 pub use prepare::{PrepareError, PreparedImage, prepare};
 pub use relocate::{MoveError, Moved, function_ends, move_data};
 pub use replay::{MAX_ADDED, detour_found, replay_bytes, replay_dirty, replay_for, replay_install, replayed};
