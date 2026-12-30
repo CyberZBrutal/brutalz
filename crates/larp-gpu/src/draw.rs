@@ -6875,8 +6875,19 @@ impl State {
         }
         let asked = [x, y, z];
         let groups = if threads { groups_of(p, asked) } else { asked };
-        let ([x, y, z], clamped) = clamp_direct_dispatch(groups, p.group_base.is_some());
-        if clamped {
+        let ([x, y, z], clamped) = if p.capped {
+            let capped = crate::indirect::cap_direct(groups);
+            (capped, capped != groups)
+        } else {
+            clamp_direct_dispatch(groups, p.group_base.is_some())
+        };
+        if clamped && p.capped {
+            once!(
+                requested = format_args!("{}x{}x{}", groups[0], groups[1], groups[2]),
+                capped = format_args!("{x}x{y}x{z}"),
+                "dispatch: the particles' pre-render asked for more groups than it is held to (LARP_PTFX_DISPATCH_CAP)"
+            );
+        } else if clamped {
             once!(
                 requested = format_args!("{}x{}x{}", groups[0], groups[1], groups[2]),
                 clamped = format_args!("{x}x{y}x{z}"),
@@ -10937,8 +10948,19 @@ impl State {
             // apply to it. Records executed in parts are clamped: a clamp
             // binds a compute pipeline of its own and copies clamped active
             // records into a place of a scratch buffer.
-            let unclamped = parts.is_none();
-            let (clamped, at) = if parts.is_some() {
+            // So are the records of a program that is held to the clamp's
+            // limits, each in its place (`crate::indirect::capped`).
+            let unclamped = parts.is_none() && !p.capped;
+            let (clamped, at) = if p.capped {
+                let counter = counter.as_ref().map(|(s, at)| (&s.buffer, s.offset(*at)));
+                match crate::indirect::bound_capped(list, (&args.buffer, offset), stride, max, counter) {
+                    Some((buf, at)) => (Some(buf), at),
+                    None => {
+                        why("not capped (no clamp, or arguments not 4-byte aligned)");
+                        return dropped(Reason::ClampFailed);
+                    }
+                }
+            } else if parts.is_some() {
                 match indirect_bound_split(list, (&args.buffer, offset)) {
                     Some((buf, at)) => (Some(buf), at),
                     None => {

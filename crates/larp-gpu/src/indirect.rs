@@ -448,6 +448,56 @@ pub(crate) fn bound_split(list: &HostList, src: (&ID3D12Resource, u64)) -> Optio
     clamp_into_at(list, c, (&dst, at), budget, src, None, spec, IN_PARTS).then_some((dst, at))
 }
 
+/// The program whose dispatches are always held to the clamp's limits, direct
+/// and indirect: `ptfx_CS_PreRenderViewportSprite`. Two device removals during
+/// explosions ended in it, once behind each kind of dispatch. From Vodka
+/// Continued 1.1.4 (`2ceec4ff`, samblian).
+const CAPPED: &str = "186de5778eb555c8";
+
+/// Whether the dispatches of program `hash` are held to the clamp's limits.
+/// `LARP_PTFX_DISPATCH_CAP=0` leaves them as the title made them.
+pub(crate) fn capped(hash: &str) -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    hash == CAPPED
+        && crate::perf_flags::env_bool_default_on(
+            &ON,
+            "LARP_PTFX_DISPATCH_CAP",
+            "the particles' pre-render held to 65,535 groups an axis and 2^20 a dispatch",
+        )
+}
+
+/// The most groups of one dispatch, as the clamp has it (`GROUPS` in
+/// [`SOURCE`]); one of more runs empty.
+const MOST_GROUPS: u64 = 1 << 20;
+
+/// What [`bound_capped`] makes of one record, for a direct dispatch: at most
+/// [`PART`] groups an axis, and none at all past [`MOST_GROUPS`].
+pub(crate) fn cap_direct(groups: [u32; 3]) -> [u32; 3] {
+    let groups = groups.map(|n| n.min(PART));
+    // Three axes of 16 bits each: the product fits.
+    let all: u64 = groups.into_iter().map(u64::from).product();
+    if all > MOST_GROUPS { [0; 3] } else { groups }
+}
+
+/// Records, in `list`, the clamp of the `records` dispatch records at `src`,
+/// `stride` bytes apart, of a [`capped`] program into the list's scratch
+/// buffer: the same records in the same places, each held to the limits. The
+/// scratch buffer, and where in it they are. With a count buffer, the records
+/// past its count are not written, and the execution does not read them.
+pub(crate) fn bound_capped(
+    list: &HostList,
+    src: (&ID3D12Resource, u64),
+    stride: u32,
+    records: u32,
+    count: Option<(&ID3D12Resource, u64)>,
+) -> Option<(ID3D12Resource, u64)> {
+    let spec = (2, stride, records);
+    let bytes = validate_layout(spec, src.1, count.map(|(_, at)| at))?;
+    let (c, budget) = (clamp()?, list.budget()?);
+    let (dst, at) = list.indirect_slot(bytes)?;
+    clamp_into_at(list, c, (&dst, at), budget, src, count, spec, 0).then_some((dst, at))
+}
+
 /// Bits of the clamp's `has_count`.
 const IN_PARTS: u32 = 4;
 /// The check of a record executed as made ([`record_check`]).
@@ -862,6 +912,139 @@ fn record_passes(c: &Clamp, l: &ID3D12GraphicsCommandList, budget: u64, passes: 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_capped_program_is_in_no_other_list() {
+        assert!(OVER.iter().all(|(hash, _)| *hash != CAPPED), "split and capped at once");
+        assert_eq!(bounded(CAPPED), Some(Bound::Unread));
+        assert!(!capped("a4ef0ee2ce8e9c1f"));
+    }
+
+    #[test]
+    fn a_direct_dispatch_is_capped_as_the_clamp_caps_a_record() {
+        assert!(SOURCE.contains("GROUPS = 1u << 20"), "the clamp's limit is another");
+        for as_made in [[0, 0, 0], [1, 1, 1], [1024, 1024, 1], [PART, 16, 1], [1 << 10, 1 << 5, 1 << 5]] {
+            assert_eq!(cap_direct(as_made), as_made);
+        }
+        assert_eq!(cap_direct([1 << 20, 1, 1]), [PART, 1, 1]);
+        assert_eq!(cap_direct([u32::MAX, 1, 1]), [PART, 1, 1]);
+        for empty in [[1025, 1024, 1], [PART, 17, 1], [u32::MAX; 3]] {
+            assert_eq!(cap_direct(empty), [0; 3]);
+        }
+    }
+
+    /// The clamp itself on a device (any, WARP too), as [`bound_capped`]
+    /// records it: each record as [`cap_direct`] has it, in its place, with
+    /// the words after its counts, and none past the count buffer's count.
+    #[test]
+    #[ignore = "requires D3D12"]
+    fn the_clamp_caps_records_in_place_as_a_direct_dispatch_is_capped() {
+        use windows::Win32::Graphics::Direct3D::D3D_FEATURE_LEVEL_11_0;
+        use windows::Win32::Graphics::Dxgi::Common::DXGI_SAMPLE_DESC;
+        use windows::core::Interface;
+        const STRIDE: usize = 5;
+        const FIRST: usize = 4;
+        let asked: [[u32; 3]; 7] =
+            [[1024, 1024, 1], [u32::MAX, 1, 1], [1025, 1024, 1], [u32::MAX; 3], [7, 3, 2], [0, 0, 0], [1, 70_000, 1]];
+        const UNWRITTEN: u32 = 0;
+        // SAFETY: a private device; every resource outlives the bounded wait for its queue.
+        unsafe {
+            let mut device: Option<ID3D12Device> = None;
+            D3D12CreateDevice(None, D3D_FEATURE_LEVEL_11_0, &mut device).expect("a device");
+            let device = device.unwrap();
+            let clamp = make_for(&device).expect("the clamp's pipeline");
+            let buffer = |heap, flags, state| {
+                let desc = D3D12_RESOURCE_DESC {
+                    Dimension: D3D12_RESOURCE_DIMENSION_BUFFER,
+                    Width: 256,
+                    Height: 1,
+                    DepthOrArraySize: 1,
+                    MipLevels: 1,
+                    SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+                    Layout: D3D12_TEXTURE_LAYOUT_ROW_MAJOR,
+                    Flags: flags,
+                    ..Default::default()
+                };
+                let heap = D3D12_HEAP_PROPERTIES { Type: heap, ..Default::default() };
+                let mut out: Option<ID3D12Resource> = None;
+                device.CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, state, None, &mut out).unwrap();
+                out.unwrap()
+            };
+            let upload = |words: &[u32]| {
+                let b = buffer(D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_GENERIC_READ);
+                let mut at = std::ptr::null_mut();
+                b.Map(0, None, Some(&mut at)).unwrap();
+                std::ptr::copy_nonoverlapping(words.as_ptr(), at.cast::<u32>(), words.len());
+                b.Unmap(0, None);
+                b
+            };
+            let mut words = vec![0xdead_beef; FIRST];
+            for (i, groups) in asked.iter().enumerate() {
+                words.extend(groups);
+                words.extend([0x100 + i as u32, 0x200 + i as u32]);
+            }
+            let source = upload(&words);
+            for count in [None, Some(3u32)] {
+                let counter = count.map(|n| upload(&[9, n]));
+                let gpu = || {
+                    let flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
+                    buffer(D3D12_HEAP_TYPE_DEFAULT, flags, D3D12_RESOURCE_STATE_COMMON)
+                };
+                // (New committed memory is zero: the budget's start.)
+                let (out, budget) = (gpu(), gpu());
+                let back = buffer(D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_COPY_DEST);
+                let kind = D3D12_COMMAND_LIST_TYPE_DIRECT;
+                let queue: ID3D12CommandQueue = device.CreateCommandQueue(&D3D12_COMMAND_QUEUE_DESC::default()).unwrap();
+                let allocator: ID3D12CommandAllocator = device.CreateCommandAllocator(kind).unwrap();
+                let list: ID3D12GraphicsCommandList = device.CreateCommandList(0, kind, &allocator, None).unwrap();
+                let recorded = record_clamp_at(
+                    &clamp,
+                    &list,
+                    (&out, 8),
+                    budget.GetGPUVirtualAddress(),
+                    (&source, FIRST as u64 * 4),
+                    counter.as_ref().map(|c| (c, 4)),
+                    (2, STRIDE as u32 * 4, asked.len() as u32),
+                    0,
+                );
+                assert!(recorded);
+                let mut barrier = D3D12_RESOURCE_BARRIER {
+                    Type: D3D12_RESOURCE_BARRIER_TYPE_TRANSITION,
+                    ..Default::default()
+                };
+                barrier.Anonymous.Transition = std::mem::ManuallyDrop::new(D3D12_RESOURCE_TRANSITION_BARRIER {
+                    pResource: std::mem::transmute_copy(&out),
+                    Subresource: D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES,
+                    StateBefore: D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+                    StateAfter: D3D12_RESOURCE_STATE_COPY_SOURCE,
+                });
+                list.ResourceBarrier(&[barrier]);
+                list.CopyBufferRegion(&back, 0, &out, 0, 256);
+                list.Close().unwrap();
+                queue.ExecuteCommandLists(&[Some(list.cast::<ID3D12CommandList>().unwrap())]);
+                let fence: ID3D12Fence = device.CreateFence(0, D3D12_FENCE_FLAG_NONE).unwrap();
+                queue.Signal(&fence, 1).unwrap();
+                let start = std::time::Instant::now();
+                while fence.GetCompletedValue() < 1 {
+                    assert!(start.elapsed().as_secs() < 10, "the clamp did not finish");
+                    std::thread::yield_now();
+                }
+                let mut at = std::ptr::null_mut();
+                back.Map(0, None, Some(&mut at)).unwrap();
+                let got = std::slice::from_raw_parts(at.cast::<u32>(), 64).to_vec();
+                back.Unmap(0, None);
+                for (i, groups) in asked.iter().enumerate() {
+                    let record = &got[2 + i * STRIDE..][..STRIDE];
+                    if count.is_some_and(|n| i as u32 >= n) {
+                        assert_eq!(record, [UNWRITTEN; STRIDE], "record {i} is past the count");
+                    } else {
+                        assert_eq!(record[..3], cap_direct(*groups), "record {i}, {groups:?}");
+                        assert_eq!(record[3..], [0x100 + i as u32, 0x200 + i as u32], "record {i}'s other words");
+                    }
+                }
+            }
+        }
+    }
 
     #[test]
     fn c53_smart_split_resolution_bounds() {
