@@ -239,8 +239,84 @@ mod tests {
         }), "reported past itself");
     }
 
+    /// [`enable_pool_wait`]'s image is the process's: one test at a time.
+    static ARMED: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    /// The title's own bytes run into their `int3` on a thread, under the layer's exception handler, while another
+    /// thread sets the pool up. Its two calls and its compare are stand-ins that show who has the lock.
+    #[test]
+    fn a_real_stop_goes_on_with_the_lock_given_back() {
+        use windows_sys::Win32::System::Diagnostics::Debug::{
+            AddVectoredExceptionHandler, RemoveVectoredExceptionHandler,
+        };
+        use windows_sys::Win32::System::Memory::{
+            MEM_COMMIT, MEM_RELEASE, MEM_RESERVE, PAGE_EXECUTE_READWRITE, VirtualAlloc, VirtualFree,
+        };
+        const ENTRY: usize = 0x1000;
+        // The registers as the title has them at the stop, `rbp` the lock (the argument), and on to `LOCK`.
+        let mut entry = vec![0x53, 0x55, 0x41, 0x54, 0x41, 0x56, 0x41, 0x57]; // push rbx, rbp, r12, r14, r15
+        entry.extend([0x48, 0x83, 0xec, 0x20]); // sub rsp, 0x20
+        entry.extend([0x41, 0xbc, 1, 0, 0, 0]); // mov r12d, 1
+        entry.extend([0x45, 0x31, 0xf6]); // xor r14d, r14d
+        entry.extend([0x41, 0xbf, 0, 1, 0, 0]); // mov r15d, 0x100
+        entry.extend([0xbb, 5, 0, 0, 0]); // mov ebx, 5
+        entry.extend([0x48, 0x89, 0xcd, 0xe9]); // mov rbp, rcx; jmp LOCK
+        entry.extend(((LOCK - (ENTRY + entry.len() + 4)) as i32).to_le_bytes());
+        // At the compare: `rbx + r14 + r15` returned.
+        let compare = [
+            0x48, 0x89, 0xd8, 0x4c, 0x01, 0xf0, 0x4c, 0x01, 0xf8, // mov rax, rbx; add rax, r14; add rax, r15
+            0x48, 0x83, 0xc4, 0x20, 0x41, 0x5f, 0x41, 0x5e, 0x41, 0x5c, 0x5d, 0x5b, 0xc3,
+        ];
+        let _one = ARMED.lock().unwrap_or_else(|e| e.into_inner());
+        // SAFETY: a new region of its own; every write below is inside it, and it is freed after the last use.
+        unsafe {
+            let size = WORDS + 0x1000;
+            let at = VirtualAlloc(std::ptr::null(), size, MEM_RESERVE | MEM_COMMIT, PAGE_EXECUTE_READWRITE);
+            assert!(!at.is_null());
+            let base = at as usize;
+            let code = |at: usize, bytes: &[u8]| {
+                ((base + at) as *mut u8).copy_from_nonoverlapping(bytes.as_ptr(), bytes.len());
+            };
+            code(READ, &READ_CODE);
+            code(LOCK, &LOCK_CODE);
+            code(ENTRY, &entry);
+            code(0x3_1f1e, &compare);
+            code(0x4b40, &[0xff, 0x01, 0xff, 0x41, 0x04, 0xc3]); // inc [rcx]; inc [rcx+4]; ret
+            code(0x4d9_dab0, &[0xff, 0x09, 0xc3]); // dec [rcx]; ret
+            ((base + COUNTS + 4) as *mut u32).write(2);
+            assert!(enable_pool_wait(TITLE_HASH, base));
+            let handler = AddVectoredExceptionHandler(1, Some(crate::crash::handler));
+
+            let lock = [std::sync::atomic::AtomicU32::new(0), std::sync::atomic::AtomicU32::new(0)];
+            let began = Instant::now();
+            let got = std::thread::scope(|s| {
+                s.spawn(|| {
+                    let pause = || std::thread::sleep(Duration::from_millis(15));
+                    let put = |at: usize, value: u64| ((base + at) as *mut u64).write_volatile(value);
+                    pause();
+                    put(WORDS + 8, 1 << 54);
+                    pause();
+                    put(BASES + 8, 0x7000);
+                    ((base + OFFSETS + 4) as *mut u32).write_volatile(0x30);
+                    pause();
+                    put(BUFFERS + 24, 0x1000);
+                });
+                let run: extern "system" fn(*const u32) -> u64 = std::mem::transmute(base + ENTRY);
+                run(lock.as_ptr().cast())
+            });
+
+            RemoveVectoredExceptionHandler(handler);
+            BASE.store(0, Relaxed);
+            VirtualFree(at, 0, MEM_RELEASE);
+            assert_eq!(got, 0x30 + 0x7000 - 0x1000, "rbx worked out again, r14 and r15 empty");
+            assert_eq!([lock[0].load(Relaxed), lock[1].load(Relaxed)], [0, 1], "taken once and given back");
+            assert!(began.elapsed() >= Duration::from_millis(40), "it waited for the whole pool");
+        }
+    }
+
     #[test]
     fn it_is_armed_for_the_known_code_alone_and_answers_the_handler_only_then() {
+        let _one = ARMED.lock().unwrap_or_else(|e| e.into_inner());
         let mut image = image();
         let base = image.as_mut_ptr() as usize;
         // SAFETY (each call): inside the image, which nothing else uses meanwhile.
