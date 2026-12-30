@@ -17,6 +17,7 @@ Four fixes that sister ports have and brutalz was missing (who made each: `CREDI
   was.
 - Particles in explosions can no longer ask the card for a runaway amount of work, which may be what removed the device
   (`LARP_PTFX_DISPATCH_CAP=0` turns it off).
+- Building with `--features diagnostics` works again.
 
 ## brutalz-0.8.1 (2026-12-23)
 

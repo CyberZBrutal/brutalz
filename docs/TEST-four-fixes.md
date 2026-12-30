@@ -32,7 +32,8 @@ and latency runs answer is: *did these fixes cost anything?*
 | Fix 1 | commit `ec4bed8` |
 | Fix 2 | commit `20ad012` |
 | Fix 3 | commit `d9b1003` |
-| Fix 4 | commit `ea4a869` (the last code change; later commits are documents and the test script) |
+| Fix 4 | commit `ea4a869` |
+| After that | documents, the test script, one more unit test for fix 2, and a repair of the diagnostics build. Nothing that a normal build of the game's program contains |
 | Game | Series build 1.0.2.1, `game_scarlett_master.exe`, BLAKE3 `b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93` |
 | Shader cache | not changed by any fix; both arms use the same cache |
 
@@ -71,9 +72,10 @@ git clone --branch claude/four-fixes-0.8.2 https://github.com/CyberZBrutal/bruta
 cd D:\src\brutalz; $env:RUSTFLAGS = "-C target-cpu=x86-64-v3"; cargo build --profile dist --locked --target x86_64-pc-windows-msvc -p larp
 ```
 
-The author could not run this build (section 10), so **the MSVC build passing is itself a result to report**. Do not use
-`--features diagnostics`: it does not compile, on this branch or on 0.8.1 (`crates/larp-gpu/src/stall.rs` defines `notes`
-twice, at lines 216 and 615). That is an older fault, not one of these fixes.
+The author linked `larp.exe` for this target with Microsoft's SDK, but on Linux with clang and `lld` and in the `release`
+profile (section 10). **Whether it builds with your real Visual Studio tools, in the `dist` profile, is a result to
+report.** Test without `--features diagnostics`: that build is slower and logs more. (It did not compile in 0.8.1, where
+`crates/larp-gpu/src/stall.rs` defined `notes` twice; this branch repairs that.)
 
 ### 3.2 Unit tests, on the real driver
 
@@ -559,21 +561,29 @@ Rules for the verdicts:
 
 ## 10. What the author checked, and what not
 
-Checked, on Linux with a cross-build for Windows (`x86_64-pc-windows-gnu`) run under Wine:
+Checked, on Linux, with builds for Windows run under Wine:
 
-- The 13 new or changed unit tests that need no device pass: five for fix 1, four for fix 2, two for fix 3 and two for
-  fix 4.
+- `larp.exe` compiles and links for `x86_64-pc-windows-msvc` in the `release` profile, all replacement shaders included
+  (clang-cl 18, `lld-link`, Microsoft's SDK 10.0.28000, dxc 1.9). It starts, answers `--version` and `--help`, exports
+  `D3D12SDKVersion` and `D3D12SDKPath`, and contains the four fixes' log lines.
+- The 14 new or changed unit tests that need no device pass: five for fix 1, five for fix 2, two for fix 3 and two for
+  fix 4, both in a build for that target and (but for the last one of fix 2) in one for `x86_64-pc-windows-gnu`.
+- Fix 2 on a real stop: the title's own bytes from `+0x31f48` run into their `int3` on a thread, under brutalz's exception
+  handler, while another thread sets the pool up. The thread waits, the lock is taken once and given back once, and `rbx`,
+  `r14` and `r15` are right. The two functions the bytes call and the compare behind them are stand-ins, so this does not
+  show what the game does next.
 - The clamp test (4e) passes on a software D3D12 device (vkd3d on Mesa's llvmpipe) with Microsoft's shader compiler.
 - `larp-gpu`'s whole suite: 1303 passed, 26 failed. The base: 1296 passed, 25 failed. The 25 are the same tests on both.
   The 26th (`corrupt_or_refused_blob_is_repaired_once_...`) failed 12 times out of 12 on **both** when run alone: under Wine
-  it cannot find a file it wrote. `larp-loader`: 49 passed and one failed; the base has the same failure and 45 passed.
-- `larp` type-checks; each of the four commits type-checks by itself for `larp-gpu` and `larp-loader`.
+  it cannot find a file it wrote. `larp-loader`: 50 passed and one failed; the base has the same failure and 45 passed.
+- `larp` type-checks with `--features diagnostics` too; each of the four commits type-checks by itself for `larp-gpu` and
+  `larp-loader`.
 - The test script was run against stand-ins for the game, VIrage and PresentMon under PowerShell 7 on Linux. It found a
   drop of 3 fps in the 1% low that was put there, and called the rest the same.
 
 **Not** checked:
 
-- The MSVC build, and any release build.
+- A build with Visual Studio's own compiler and linker, and the `dist` profile.
 - The game: not one start, frame or crash. Every number about the game here is quoted from somebody else.
 - Real NVIDIA, AMD or Intel drivers, NGX, DLSS, Ray Reconstruction, frame generation.
 - The test script with the real VIrage and PresentMon, or in Windows PowerShell 5.1. If it stops, section 3.6 says what to
