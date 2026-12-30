@@ -5304,7 +5304,7 @@ impl State {
         let changed_pipeline = self.host_pipeline != p.pso.as_raw() as usize;
         if changed_pipeline {
             // SAFETY: an open list and a live pipeline.
-            p.first_bind.run(p.pso.as_raw() as usize, || unsafe { l.SetPipelineState(&p.pso) });
+            p.first_bind.run(p.pso.as_raw() as usize, &p.name, || unsafe { l.SetPipelineState(&p.pso) });
             self.host_pipeline = p.pso.as_raw() as usize;
             self.host_depth_bias = None;
             // The title may release the pipeline before it submits the list.
