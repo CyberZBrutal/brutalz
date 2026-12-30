@@ -2,6 +2,22 @@
 
 Base: larp-more-better v0.6.3 (`af6892c`, engine `e605cbd`), unchanged apart from what is listed here.
 
+## Next (not released)
+
+Four fixes that sister ports have and brutalz was missing (who made each: `CREDITS.md`). The shader cache stays as it is.
+**Unit tests only so far: not played and not measured.** `docs/TEST-four-fixes.md` says how to test each, and
+`tools/ab/four-fixes-ab.ps1` runs the comparison.
+
+- NVIDIA on Windows: first binds of pipelines with a shader in common run one at a time, not only those of one pipeline (a
+  crash inside NVIDIA's driver, still reported with 0.8.0's lock). `LARP_PSO_FIRST_BIND_LOCK=pso` is 0.8.1's lock.
+- The game could close in its first seconds (title+0x31f50) when a thread asked for memory before it was set up. The thread
+  waits instead (`LARP_POOL_WAIT=0` turns it off).
+- DLSS Ray Reconstruction gathers over at least 32 jitter positions (8 at native and 18 at Quality before;
+  `LARP_RR_JITTER_32=0`) and is made without auto exposure (`LARP_RR_AUTO_EXPOSURE=1` goes back). Super Resolution is as it
+  was.
+- Particles in explosions can no longer ask the card for a runaway amount of work, which may be what removed the device
+  (`LARP_PTFX_DISPATCH_CAP=0` turns it off).
+
 ## brutalz-0.8.1 (2026-12-23)
 
 Fixes from VODKA v0.9.1 (who made each: `CREDITS.md`). The shader cache stays as it is.

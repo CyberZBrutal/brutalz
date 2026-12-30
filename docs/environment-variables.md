@@ -148,6 +148,11 @@ The bundled launchers clear unknown inherited `LARP_*` variables and keep allowl
 | `LARP_FSR_PRE_EXPOSURE` | positive finite float (e.g. `0.25`) | title default | Experimental AMD FSR-only override for `DispatchUpscale::pre_exposure`. Invalid, zero, negative, NaN and infinite values are ignored. Ignored by DLSS and DittoSR. |
 | `LARP_TEXTURE_AT_CACHE` | `1`, `on`, `true`, `yes` to enable | `0` (off) | Opt-in bounded per-thread cache mapping resource addresses and descriptions to placed textures. Uses up to about 1 MiB per recording thread. |
 | `LARP_COPY_MEMO` | `1`, `on`, `true`, `yes` to enable | `0` (off) | Opt-in per-list 64-slot weak memo for repeated shadow lookups inside a draw. Invalidates at list close/reset, a stage sequence change or the next frame. |
+| `LARP_PSO_FIRST_BIND_LOCK` | `1`, `pso`, `all`, `0` | `1` | Which first `SetPipelineState` calls take turns across threads. `1`: pipelines with a shader in common on NVIDIA under Windows, one pipeline at a time elsewhere. `pso`: one pipeline at a time everywhere. `all`: one turn for all. `0`: none. |
+| `LARP_POOL_WAIT` | `0` to disable | on | A thread that asks a frame pool of the title (1.0.2.1) for memory before the pools are set up waits for them instead of stopping the game. |
+| `LARP_RR_JITTER_32` | `0`, `1` | `1` | At least 32 jitter positions with DLSS Ray Reconstruction. `0`: as many as with Super Resolution. |
+| `LARP_RR_AUTO_EXPOSURE` | `0`, `1` | `0` | `1` makes Ray Reconstruction with auto exposure where Super Resolution would have it. |
+| `LARP_PTFX_DISPATCH_CAP` | `0`, `1` | `1` | Holds the particles' pre-render (`186de5778eb555c8`) to 65,535 groups an axis and 2^20 a dispatch. |
 
 ### v0.6.0 Runtime Defaults
 

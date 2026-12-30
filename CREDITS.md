@@ -88,6 +88,15 @@ Fixes of VODKA v0.9.1:
 | HDR10 asked for twice | VODKA | `crates/larp-gpu/src/hdr.rs` |
 | Slower look for controllers while none is there | #5225: HabibX34, tested by adwen-007 | `crates/larp-hle/src/modules/gameinput/sdl.rs` |
 
+Fixes after brutalz-0.8.1, from sister ports (all GPL-3.0):
+
+| Fix | From | Where |
+|---|---|---|
+| First binds of pipelines with a shader in common take turns (NVIDIA driver crash) | Vodka Continued 1.1.4 `06f72da4`: ClemEsBot1 | `crates/larp-gpu/src/pipeline/host.rs` |
+| A frame pool asked for before its set-up is waited for (crash at the start) | clancy-larp: ka1qux; cause found in Darner `94172d25ee`: trustno1-coder | `crates/larp-loader/src/pool_wait.rs` |
+| Ray Reconstruction's jitter positions and exposure | recompdev/tequila, after Darner #1229 | `crates/larp-gpu/src/dlss.rs` |
+| The particles' pre-render held to a limit (device removed in explosions) | Vodka Continued 1.1.4 `2ceec4ff`: samblian, reported by firewaterburn12345 | `crates/larp-gpu/src/indirect.rs`, `draw.rs` |
+
 ## Third-party notices
 
 See [`LICENSE`](LICENSE) for the `GPL-3.0-or-later` license text and [`packaging/frontier-launcher/THIRD-PARTY.txt`](packaging/frontier-launcher/THIRD-PARTY.txt) for unmodified redistributable runtime libraries, statically linked open-source libraries (`libdeflate` 1.27 under `MIT`, `libopus` 1.5.2 under `BSD-3-Clause`) and `RenoDX` (`MIT`, Carlos Lopez / `clshortfuse` and contributors).
