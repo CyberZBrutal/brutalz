@@ -22587,7 +22587,10 @@ fn ensure_backdrop() -> Option<HWND> {
             ..Default::default()
         };
         RegisterClassExW(&class);
-        let ex_style = WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
+        // Not a tool window: animated wallpapers and overlays pause behind a window that covers the
+        // monitor, and pass over tool windows. The picture's own window leaves the bars free, so this
+        // is the one they have to see. `WS_EX_NOACTIVATE` alone keeps it off the taskbar.
+        let ex_style = WS_EX_NOACTIVATE;
         let made = CreateWindowExW(ex_style, CLASS, w!(""), WS_POPUP, 0, 0, 0, 0, None, None, Some(instance.into()), None);
         let hwnd = made.inspect_err(|e| tracing::warn!(error = %e, "borderless: no backdrop behind the window")).ok()?;
         BACKDROP.store(hwnd.0 as usize, Ordering::Release);
