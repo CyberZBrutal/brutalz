@@ -185,6 +185,54 @@ impl Setting {
     }
 }
 
+/// Modes past [`Mode`]: on, and its markers go on, but the layer holds the ticks
+/// ([`crate::tickhold`]) and the driver's own low latency mode is off. With DLSS-G,
+/// which wants the mode on from Streamline, only the driver behind it is told so.
+const HELD: u8 = 3;
+const HELD_FG: u8 = 4;
+
+const fn is_held(mode: u8) -> bool {
+    matches!(mode, HELD | HELD_FG)
+}
+
+/// Whether the card is to be kept at its highest performance state
+/// ([`crate::cardawake`]).
+static LIFT: AtomicBool = AtomicBool::new(false);
+
+pub(crate) fn lift(awake: bool) {
+    LIFT.store(awake, Relaxed);
+}
+
+/// [`wanted_now`] as the driver is to have it: with the boost while the card is kept
+/// awake, or without its sleep while the layer holds the ticks. Off stays off.
+fn effective_now() -> u8 {
+    let wanted = wanted_now();
+    let fg = crate::dlssfg::asked_count();
+    effective(wanted, LIFT.load(Relaxed), hold_now(fg), fg != 0)
+}
+
+const fn effective(wanted: u8, lift: bool, hold: bool, generated: bool) -> u8 {
+    if wanted == Mode::Off as u8 {
+        wanted
+    } else if lift {
+        Mode::Boost as u8
+    } else if hold {
+        if generated { HELD_FG } else { HELD }
+    } else {
+        wanted
+    }
+}
+
+/// Not with a frame rate limit, V-Sync, or a hold that found its presents standing
+/// whatever it did: those are the driver's to pace. Of the frame generators only
+/// native 2x DLSS-G through Streamline.
+fn hold_now(generated: u32) -> bool {
+    if !crate::tickhold::enabled() || crate::pacing::active() || crate::host::vsync_on() || crate::xefg::on() || crate::tickhold::given_up() {
+        return false;
+    }
+    generated == 0 || (generated == 1 && crate::slfg::live() && crate::tickhold::useful())
+}
+
 const fn key_mode(key: u64) -> u8 {
     (key & 0xF) as u8
 }
@@ -381,7 +429,7 @@ pub fn set(mode: Mode) {
 
 /// For the settings menu: how the mode stands now.
 pub fn status() -> String {
-    let wanted = wanted_now();
+    let wanted = effective_now();
     if given_mode() != Some(wanted) {
         return larp_core::i18n::text("status.reflex_next_frame").to_owned();
     }
@@ -431,7 +479,7 @@ fn api() -> Option<&'static Api> {
     if crate::pacing::active() {
         return applied_api();
     }
-    let wanted = wanted_now();
+    let wanted = effective_now();
     if given_mode() != Some(wanted) {
         give(wanted, 0, false);
     }
@@ -516,6 +564,10 @@ fn publish_driver(driver: &Driver, before: &Driver, want: Setting, api: Option<&
             Some(Ok(_)) if driver.refused => tracing::warn!(
                 "Reflex: NvAPI_D3D_SetSleepMode refused the low latency mode (status -3: the driver has none)"
             ),
+            Some(Ok(_)) if driver.active() && is_held(want.mode) => tracing::info!(
+                generated = want.mode == HELD_FG,
+                "Reflex: the layer holds the game ticks; the driver's own sleep is off, the markers go on"
+            ),
             Some(Ok(_)) if driver.active() => tracing::info!(
                 boost = want.mode == Mode::Boost as u8,
                 "Reflex: low latency mode on; the update thread sleeps before each game tick for as long as the driver says"
@@ -589,6 +641,15 @@ fn min_queue_behind_streamline(s: Setting) {
     });
 }
 
+/// DLSS-G wants the mode on from Streamline; the driver itself is told to leave it off.
+fn sleep_off_behind_streamline() {
+    let (Some(host), Some(set)) = (crate::host::host(), crate::nvapi::query_interface(SET_SLEEP_MODE)) else { return };
+    // SAFETY: NVAPI's function of that number, with its signature from NVAPI's header.
+    let set = unsafe { std::mem::transmute::<*const c_void, SetSleepMode>(set) };
+    let status = give_sleep_mode(set, host.device.as_raw() as usize, &mut sleep_mode(false, false, 0));
+    tracing::info!(status, "Reflex: the driver's low latency mode off behind Streamline (LARP_TICK_HOLD)");
+}
+
 fn sleep_mode(on: bool, boost: bool, interval_us: u32) -> SleepMode {
     SleepMode {
         version: version::<SleepMode>(),
@@ -608,7 +669,7 @@ const fn streamline_mode(on: bool, boost: bool) -> u32 {
 type SetSleepMode = unsafe extern "C" fn(*mut c_void, *mut SleepMode) -> i32;
 
 fn nvapi_set(set: SetSleepMode, device: usize, s: Setting) -> i32 {
-    let mut mode = sleep_mode(s.on(), s.mode == Mode::Boost as u8, s.interval_us);
+    let mut mode = sleep_mode(s.on() && !is_held(s.mode), s.mode == Mode::Boost as u8, s.interval_us);
     give_sleep_mode(set, device, &mut mode)
 }
 
@@ -628,7 +689,11 @@ fn send_to(api: Option<&Result<Api, String>>, s: Setting) -> i32 {
 fn send(api: &Api, s: Setting) -> i32 {
     let status = route(s, api.streamline, crate::skodar::reflex_mode, crate::slfg::reflex_set, |s| nvapi_set(api.set_sleep_mode, api.device, s));
     if status == 0 && s.on() && api.streamline {
-        min_queue_behind_streamline(s);
+        if s.mode == HELD_FG {
+            sleep_off_behind_streamline();
+        } else if s.mode != HELD {
+            min_queue_behind_streamline(s);
+        }
     }
     status
 }
@@ -640,7 +705,7 @@ fn route(
     sl: fn(u32, u32) -> i32,
     nvapi: impl FnOnce(Setting) -> i32,
 ) -> i32 {
-    let mode = streamline_mode(s.on(), s.mode == Mode::Boost as u8);
+    let mode = streamline_mode(s.on() && s.mode != HELD, s.mode == Mode::Boost as u8);
     match s.backend {
         BACKEND_SKODAR if streamline => skodar(mode, s.interval_us),
         BACKEND_STREAMLINE if streamline => sl(mode, s.interval_us),
@@ -818,7 +883,7 @@ fn paced_tick() -> Option<&'static Api> {
         reset_driver();
     }
     let request = crate::pacing::request();
-    let mode = wanted_now();
+    let mode = effective_now();
     let (mut plan, mut changed) = crate::pacing::refresh_plan(request, observed(mode), names());
     if give(mode, plan.reflex_interval_us(), true) {
         let (again, changed_again) = crate::pacing::refresh_plan(request, observed(mode), names());
@@ -1052,14 +1117,15 @@ fn begin_tick(api: Option<&Api>) {
     };
     let frame = number();
     let slept_us = sleep_before_tick(api, frame).inspect(|&us| slept(us)).unwrap_or(0);
-    larp_core::phase::tick_begin(slept_us);
+    let held_us = crate::tickhold::tick(frame, given_mode().is_some_and(is_held), slept_us);
+    larp_core::phase::tick_begin(slept_us + held_us);
     TICK.store(frame, Relaxed);
     mark(api, frame, Kind::SimulationStart);
 }
 
 fn sleep_before_tick(api: &Api, frame: u64) -> Option<u64> {
     let paced = crate::pacing::active();
-    let sleeps = if paced { DRIVER_SLEEPS.load(Relaxed) && !floor_took_over() } else { sleep_enabled() };
+    let sleeps = if paced { DRIVER_SLEEPS.load(Relaxed) && !floor_took_over() } else { sleep_enabled() && !given_mode().is_some_and(is_held) };
     let Some(backend) = sleeps.then(call_backend).flatten() else {
         arm_after_sleep(paced, None);
         return None;
@@ -1114,8 +1180,11 @@ pub fn tick_end() {
 pub fn frame_built() {
     larp_core::phase::flip();
     let frame = TICK.load(Relaxed);
-    if frame != 0 && FLIPPED.swap(frame, Relaxed) != frame && BUILT.swap(frame, Relaxed) != 0 {
-        NOT_BEGUN.fetch_add(1, Relaxed);
+    if frame != 0 && FLIPPED.swap(frame, Relaxed) != frame {
+        if BUILT.swap(frame, Relaxed) != 0 {
+            NOT_BEGUN.fetch_add(1, Relaxed);
+        }
+        crate::tickhold::built(frame);
     }
 }
 
@@ -1132,6 +1201,9 @@ pub fn frame_posted(token: u64) {
     }
     if !ACTIVE.load(Relaxed) {
         return;
+    }
+    if built != 0 {
+        crate::tickhold::taken(built);
     }
     let frame = if built != 0 { (built, true) } else { (number(), false) };
     let mut submitting = submitting();
@@ -1277,6 +1349,24 @@ mod tests {
             dynamic_target: false,
             reflex_can_limit: true,
             title_interval_ns: 1_000_000_000 / 1000,
+        }
+    }
+
+    #[test]
+    fn the_layers_hold_and_the_boost_change_the_mode_only_while_it_is_on() {
+        let (off, on, boost) = (Mode::Off as u8, Mode::On as u8, Mode::Boost as u8);
+        for (lift, hold) in [(false, false), (true, false), (false, true), (true, true)] {
+            assert_eq!(effective(off, lift, hold, true), off);
+        }
+        assert_eq!(effective(on, false, false, false), on);
+        assert_eq!(effective(on, true, true, false), boost);
+        for mode in [on, boost] {
+            assert_eq!(effective(mode, false, true, false), HELD);
+            assert_eq!(effective(mode, false, true, true), HELD_FG);
+        }
+        for mode in [HELD, HELD_FG] {
+            let s = Setting { mode, backend: BACKEND_STREAMLINE, interval_us: 0 };
+            assert!(s.on() && is_held(key_mode(s.key())));
         }
     }
 

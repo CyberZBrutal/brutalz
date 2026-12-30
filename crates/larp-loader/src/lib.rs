@@ -33,6 +33,7 @@ mod after;
 pub mod callhook;
 mod relocate;
 mod replay;
+mod parachute_guard;
 mod pool_guard;
 mod script_guard;
 pub mod resolve;
@@ -57,12 +58,13 @@ pub use replay::{MAX_ADDED, detour_found, replay_bytes, replay_dirty, replay_for
 pub use fixup_miss::report_fixup_misses;
 pub use hooks::{know_watchdog_kills, watchdog_heartbeat, watchdog_quit_flag};
 pub use resolve::{ImportResolver, Provenance, Resolution};
+pub use parachute_guard::{enable_parachute_guard, enable_script_list_guard};
 pub use pool_guard::enable_pool_guard;
 pub use script_guard::enable_script_guard;
 
 /// What the fault handler's guards have done, for a normal thread to log.
 pub fn guard_notice() -> Option<String> {
-    script_guard::script_guard_notice().or_else(pool_guard::pool_guard_notice)
+    script_guard::script_guard_notice().or_else(pool_guard::pool_guard_notice).or_else(parachute_guard::notice)
 }
 pub use rea_prof::{rea_profiler_frame, start_rea_profiler};
 pub use stacks::{dump_stacks, dump_stacks_on_schedule};

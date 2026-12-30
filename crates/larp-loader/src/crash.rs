@@ -370,6 +370,7 @@ unsafe extern "system" fn handler(info: *mut EXCEPTION_POINTERS) -> i32 {
     if unsafe {
         crate::script_guard::recover(&*pointers.ExceptionRecord, &mut *pointers.ContextRecord)
             || crate::pool_guard::recover(&*pointers.ExceptionRecord, &mut *pointers.ContextRecord)
+            || crate::parachute_guard::recover(&*pointers.ExceptionRecord, &mut *pointers.ContextRecord)
     } {
         return -1; // EXCEPTION_CONTINUE_EXECUTION
     }

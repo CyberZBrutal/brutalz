@@ -101,6 +101,7 @@ fn test_flight(queue: usize, fence: u64) -> Late {
         touch: None,
         layers: Vec::new(),
         sent_at: Default::default(),
+        at: std::time::Instant::now(),
     }))
 }
 

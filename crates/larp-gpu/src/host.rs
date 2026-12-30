@@ -6608,6 +6608,8 @@ struct Flight {
     layers: Vec<crate::cardzones::Layer>,
     /// As [`Sent`]'s.
     sent_at: crate::cardzones::Sending,
+    /// When it was sent (`crate::tickhold`).
+    at: std::time::Instant,
 }
 
 impl Flight {
@@ -11999,6 +12001,10 @@ impl Host {
             match item {
                 Late::Run(mut flight) => {
                     last = flight.number;
+                    // The other queue's work is not what a frame waits in line behind.
+                    if flight.queue == crate::queues::GRAPHICS {
+                        crate::tickhold::landed(flight.number, flight.at, landing);
+                    }
                     for (run, &i) in flight.order.iter().enumerate() {
                         crate::cardzones::layers_landed(&mut flight.layers, run, flight.sent_at);
                         read_backs(flight.lists[i].host());
@@ -13016,6 +13022,7 @@ impl Host {
                 touch: sent.touch,
                 layers: sent.layers,
                 sent_at: sent.sent_at,
+                at: std::time::Instant::now(),
             })));
             items.extend(sent.writes.into_iter().map(|(at, what, bytes, mark)| Late::Write(at, what, bytes, mark, None)));
             *flying >= LATE_MOST
@@ -13162,6 +13169,7 @@ impl Host {
                 touch: sent.touch,
                 layers: sent.layers,
                 sent_at: sent.sent_at,
+                at: std::time::Instant::now(),
             })));
             items.extend(sent.writes.into_iter().map(|(at, what, bytes, mark)| Late::Write(at, what, bytes, mark, None)));
         }
@@ -18974,6 +18982,7 @@ impl Meter {
             0
         };
         larp_core::flight::on_present_end(now, frame_draws, pso_delta, rt_delta, fg_state);
+        crate::cardawake::frame(frame_draws);
         #[cfg(feature = "diagnostics")]
         tracing::trace!(target: "larp_gpu::frame", token = crate::frame::current(), "present: counted");
         #[cfg(feature = "diagnostics")]
@@ -21000,6 +21009,7 @@ impl Host {
                 Some(i) => {
                     let flown = self.execute_own(copy);
                     p.ahead[i].1 = flown;
+                    crate::tickhold::presented(crate::reflex::presenting(), flown);
                     flown
                 }
                 None => {
@@ -21058,6 +21068,7 @@ impl Host {
                     let hr = self.with_present(|| p.swap_chain.Present(sync_interval, flags));
                     presented(hr);
                 }
+                crate::tickhold::blocked(crate::reflex::presenting(), called.elapsed().as_micros() as u64);
                 crate::overlay::ingame::plain_presented(streamline, xefg);
                 if flown != 0 {
                     present_ahead(flown, air, called.elapsed());
@@ -23902,6 +23913,7 @@ impl MeterReport {
             tracing::info!("{}", card_memory_line(groups));
         }
         crate::reflex::line();
+        crate::tickhold::line();
         crate::cardzones::report();
         crate::shadow::memory_line();
         crate::descriptor::log_read_record_stats(false);

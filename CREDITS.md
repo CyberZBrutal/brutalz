@@ -103,6 +103,18 @@ Both GPL-3.0-or-later. [Vodka Continued](https://codefloe.com/ClemEsBot1/vodka-c
 | Borderless window in the picture's own shape, black behind it | larp-more-better v0.9.1 | `crates/larp-gpu/src/host.rs` |
 | Reflex minimum queue time (off here) | larp-more-better v0.9.1 | `crates/larp-gpu/src/reflex.rs` |
 
+## From Tequila v1.0.0
+
+From recompdev/tequila v1.0.0 (GPL-3.0-or-later), its Classic engine, ported by hand.
+
+| Fix | From | Where |
+|---|---|---|
+| The card's clocks kept up behind menus and black screens | recompdev/tequila v1.0.0 | `crates/larp-gpu/src/cardawake.rs`, `reflex.rs` |
+| The tick held until the frame before it is ready (off here) | recompdev/tequila v1.0.0 | `crates/larp-gpu/src/tickhold.rs`, `reflex.rs` |
+| A cap for the title's thread priorities (off here) | recompdev/tequila v1.0.0 | `crates/larp-hle/src/modules/placement.rs` |
+| Precise short sleeps while loading (off here) | recompdev/tequila v1.0.0 | `crates/larp-hle/src/modules/waits.rs` |
+| Parachute task without its object | recompdev/tequila v1.0.0 | `crates/larp-loader/src/parachute_guard.rs` |
+
 ## Third-party notices
 
 See [`LICENSE`](LICENSE) for the `GPL-3.0-or-later` license text and [`packaging/frontier-launcher/THIRD-PARTY.txt`](packaging/frontier-launcher/THIRD-PARTY.txt) for unmodified redistributable runtime libraries, statically linked open-source libraries (`libdeflate` 1.27 under `MIT`, `libopus` 1.5.2 under `BSD-3-Clause`) and `RenoDX` (`MIT`, Carlos Lopez / `clshortfuse` and contributors).

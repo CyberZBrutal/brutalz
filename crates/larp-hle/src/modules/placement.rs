@@ -665,6 +665,45 @@ fn hybrid_tier_for_title_rva(rva: Option<usize>) -> HybridTier {
     }
 }
 
+/// The processors the title's threads share: with `LARP_CORES=fast` those they are bound to.
+fn title_processors() -> u32 {
+    let process = host!("kernel32.dll", "GetCurrentProcess": extern "system" fn() -> *mut c_void)();
+    let get = host!("kernel32.dll", "GetProcessAffinityMask": extern "system" fn(*mut c_void, *mut usize, *mut usize) -> i32);
+    let (mut allowed, mut system) = (0usize, 0usize);
+    if get(process, &mut allowed, &mut system) == 0 {
+        return u32::MAX;
+    }
+    critical_title_mask(allowed).count_ones()
+}
+
+/// `LARP_TITLE_PRIORITY_MAX`: the highest priority a title thread gets, the mixer's
+/// time-critical one apart. On up to twelve processors `auto` is `ABOVE_NORMAL`: there the
+/// title's workers at `HIGHEST` keep the threads from running that hand their work to the card.
+/// Adapted from recompdev/tequila v1.0.0 (GPL-3.0-or-later).
+fn parse_priority_max(raw: Option<&str>, processors: u32) -> Option<i32> {
+    match raw.map(str::trim) {
+        Some(s) if ["off", "none"].iter().any(|off| s.eq_ignore_ascii_case(off)) => None,
+        Some(s) if s.parse::<i32>().is_ok() => s.parse().ok().map(|v: i32| v.clamp(-2, 2)),
+        Some(s) if s.eq_ignore_ascii_case("auto") => (processors <= 12).then_some(1),
+        _ => None,
+    }
+}
+
+fn priority_max() -> Option<i32> {
+    static MAX: OnceLock<Option<i32>> = OnceLock::new();
+    *MAX.get_or_init(|| {
+        let processors = title_processors();
+        let max = parse_priority_max(std::env::var("LARP_TITLE_PRIORITY_MAX").ok().as_deref(), processors);
+        tracing::info!(?max, processors, "title thread priority cap (LARP_TITLE_PRIORITY_MAX)");
+        max
+    })
+}
+
+fn capped_priority(priority: i32, max: Option<i32>) -> i32 {
+    // 15 is THREAD_PRIORITY_TIME_CRITICAL.
+    if priority >= 15 { priority } else { max.map_or(priority, |max| priority.min(max)) }
+}
+
 use super::audio::scheduling::{self, TITLE_MIX_WORKER};
 
 /// Preserve the title mixer's deadline priority by default. Boost recording
@@ -721,7 +760,7 @@ pub extern "system" fn SetThreadPriority(thread: *mut c_void, mut priority: i32)
             );
         }
     }
-    set(thread, priority)
+    set(thread, capped_priority(priority, priority_max()))
 }
 
 /// A title image's new thread, bound where the title's threads run (the
@@ -1141,6 +1180,18 @@ pub(crate) fn module() -> HleModule {
 #[cfg(test)]
 mod tests {
     use super::{CONSOLE_PROCESSORS, largest_cache_mask};
+
+    #[test]
+    fn the_priority_cap_is_for_small_processors_and_leaves_the_mixer_alone() {
+        use super::{capped_priority, parse_priority_max};
+        assert_eq!(parse_priority_max(None, 12), None);
+        assert_eq!(parse_priority_max(Some("auto"), 12), Some(1));
+        assert_eq!(parse_priority_max(Some("auto"), 16), None);
+        assert_eq!(parse_priority_max(Some(" 0 "), 32), Some(0));
+        assert_eq!(parse_priority_max(Some("off"), 8), None);
+        assert_eq!([15, 2, 1, -1].map(|p| capped_priority(p, Some(1))), [15, 1, 1, -1]);
+        assert_eq!(capped_priority(2, None), 2);
+    }
 
     #[test]
     fn symmetric_l3_domains_choose_one_console_sized_domain() {

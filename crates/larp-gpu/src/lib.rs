@@ -103,6 +103,7 @@ pub mod dxgi;
 pub mod fence;
 pub mod frame;
 mod finals;
+mod cardawake;
 pub mod cardzones;
 mod fillclose;
 mod formatviews;
@@ -162,6 +163,7 @@ pub mod texevents;
 mod pickwatch;
 #[cfg(feature = "diagnostics")]
 mod texlevels;
+mod tickhold;
 mod tdr;
 mod texture;
 mod titleviews;

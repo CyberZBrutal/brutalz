@@ -5,9 +5,15 @@
 //!
 //! The optional `LARP_WAIT_SPIN_US` setting lets all title-imported non-alertable single-object waits poll briefly
 //! before blocking; it has no caller-RVA filter. It is off by default; see the FAQ before enabling it.
+//!
+//! `LARP_SHORT_SLEEP_HIRES=1` gives the title's sleeps of 1 and 2 ms the precise timer its audio pacing has:
+//! Windows' own end up to a millisecond late. `LARP_LOAD_POLL_US` is what the timer is set to for the polls of a
+//! loading screen, and with `LARP_LOAD_HAND_OVER` (on by default) its two threads wake one another there.
+//! Adapted from recompdev/tequila v1.0.0 (GPL-3.0-or-later).
 #![allow(non_snake_case)]
 
 use std::hint::spin_loop;
+use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
@@ -39,6 +45,7 @@ extern "system" fn sleep_from(ms: u32, caller: usize) {
         }
         if audio_pacer_wait(place, ms) {
             sleep_audio_pacer(ms);
+        } else if (1..=2).contains(&ms) && short_sleep_hires() && short_sleep(place, ms) {
         } else {
             // SAFETY: unchanged host wait at every other call site.
             unsafe { windows_sys::Win32::System::Threading::Sleep(ms) };
@@ -52,6 +59,112 @@ fn audio_pacer_wait(place: usize, ms: u32) -> bool {
     matches!(place, 0x1e9_51bb | 0x43a_e2ad) && (1..=10).contains(&ms)
 }
 
+fn parse_on(raw: Option<&str>) -> bool {
+    raw.is_some_and(|s| matches!(s.trim().to_ascii_lowercase().as_str(), "1" | "true" | "on" | "yes"))
+}
+
+fn short_sleep_hires() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| {
+        let on = parse_on(std::env::var("LARP_SHORT_SLEEP_HIRES").ok().as_deref());
+        if on {
+            tracing::info!(load_poll_us = load_poll_us(), hand_over = hand_over_events().is_some(), "precise timers for the title's sleeps of 1 and 2 ms (LARP_SHORT_SLEEP_HIRES=1)");
+        }
+        on
+    })
+}
+
+/// A title sleep of 1 or 2 ms with the precise timer. False: it has not slept.
+fn short_sleep(place: usize, ms: u32) -> bool {
+    let us = if load_poll(place, ms) { load_poll_us() } else { ms * 1000 };
+    match hand_over_side(place, ms).zip(hand_over_events()) {
+        Some((side, events)) => hand_over_sleep(events, side, us),
+        None => SHORT_TIMER.try_with(|t| t.as_ref().is_some_and(|t| t.wait_us(us))).unwrap_or(false),
+    }
+}
+
+/// The places where the title's main thread looks, sleeps and looks again while it loads: until
+/// all that it asked its streaming for is there (0x1e1_0090 and its caller 0x1c8_2b20; three of
+/// the sleeps come even when nothing is left to wait for), and until its render thread is
+/// through, at every tick of a loading screen (0x23c_f6a0).
+fn load_poll(place: usize, ms: u32) -> bool {
+    ms == 1
+        && matches!(
+            place,
+            0x1e1_011f | 0x1e1_018f | 0x1e1_01d7 | 0x1e1_0287 | 0x1c8_2ba3 | 0x1c8_2c00 | 0x23c_f729
+        )
+}
+
+/// What the timer is set to for a [`load_poll`]. It ends on the clock's half milliseconds: set
+/// to 1000 us in such a loop it takes 1.57 ms, to 800 us 1.02 ms (Tequila's measurement).
+fn load_poll_us() -> u32 {
+    static US: OnceLock<u32> = OnceLock::new();
+    *US.get_or_init(|| parse_load_poll_us(std::env::var("LARP_LOAD_POLL_US").ok().as_deref()))
+}
+
+fn parse_load_poll_us(raw: Option<&str>) -> u32 {
+    match raw.and_then(|s| s.trim().parse().ok()) {
+        None => 800,
+        Some(0) => 1000,
+        Some(us) => us.min(1000),
+    }
+}
+
+/// The two sides of the hand-over that every tick goes through while a loading screen is up. The
+/// title's main thread posts the tick to its render thread and looks each millisecond whether
+/// that has answered (0x23c_f729). The render thread draws the screen, and looks for a post only
+/// after each Sleep(2) towards the next picture (0x12_073e).
+fn hand_over_side(place: usize, ms: u32) -> Option<usize> {
+    match (place, ms) {
+        (0x23c_f729, 1) => Some(0),
+        (0x12_073e, 2) => Some(1),
+        _ => None,
+    }
+}
+
+/// An event for each side's sleep, set by the other side when it comes to its own: the render
+/// thread has been posted to by then, and the main thread been answered. One wake too many is
+/// harmless, both look again.
+fn hand_over_events() -> Option<&'static [OwnedHandle; 2]> {
+    static EVENTS: OnceLock<Option<[OwnedHandle; 2]>> = OnceLock::new();
+    EVENTS
+        .get_or_init(|| {
+            let on = std::env::var("LARP_LOAD_HAND_OVER").ok().is_none_or(|s| s.trim() != "0");
+            if on { event_pair() } else { None }
+        })
+        .as_ref()
+}
+
+fn event_pair() -> Option<[OwnedHandle; 2]> {
+    use windows_sys::Win32::System::Threading::CreateEventW;
+    let event = || {
+        // SAFETY: default security attributes, auto-reset, not signaled and no name.
+        let event = unsafe { CreateEventW(std::ptr::null(), 0, 0, std::ptr::null()) };
+        // SAFETY: a successful CreateEventW transfers one handle.
+        (!event.is_null()).then(|| unsafe { OwnedHandle::from_raw_handle(event) })
+    };
+    Some([event()?, event()?])
+}
+
+/// Sleeps at most `us`, until the other side comes to its sleep.
+fn hand_over_sleep(events: &[OwnedHandle; 2], side: usize, us: u32) -> bool {
+    use windows_sys::Win32::Foundation::WAIT_FAILED;
+    use windows_sys::Win32::System::Threading::{CancelWaitableTimer, INFINITE, SetEvent, WaitForMultipleObjects};
+    // SAFETY: an event of ours, open as long as `events` is.
+    unsafe { SetEvent(events[1 - side].as_raw_handle()) };
+    SHORT_TIMER
+        .try_with(|timer| {
+            let Some(timer) = timer.as_ref().filter(|t| t.arm(us)) else { return false };
+            let handles = [events[side].as_raw_handle(), timer.0];
+            // SAFETY: both handles live through this wait; the thread owns the timer.
+            let status = unsafe { WaitForMultipleObjects(2, handles.as_ptr(), 0, INFINITE) };
+            // SAFETY: as above. Arming it again resets one that ended meanwhile.
+            unsafe { CancelWaitableTimer(timer.0) };
+            status != WAIT_FAILED
+        })
+        .unwrap_or(false)
+}
+
 struct PacerTimer(HANDLE);
 
 impl PacerTimer {
@@ -59,10 +172,6 @@ impl PacerTimer {
         use windows_sys::Win32::System::Threading::{
             CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, CreateWaitableTimerExW,
         };
-        let enabled = std::env::var("LARP_AUDIO_PACER_HIRES").ok().is_none_or(|s| s.trim() != "0");
-        if !enabled {
-            return None;
-        }
         // SYNCHRONIZE | TIMER_MODIFY_STATE. The unnamed timer auto-resets.
         let timer = unsafe {
             CreateWaitableTimerExW(
@@ -72,15 +181,16 @@ impl PacerTimer {
         (!timer.is_null()).then_some(Self(timer))
     }
 
-    fn wait(&self, ms: u32) -> bool {
-        use windows_sys::Win32::System::Threading::{INFINITE, SetWaitableTimer};
-        let due = -i64::from(ms) * 10_000;
+    fn arm(&self, us: u32) -> bool {
+        let due = -i64::from(us) * 10;
         // SAFETY: the calling thread owns this handle. Negative due times
-        // are relative, in 100 ns units. The wait never polls or spins.
-        unsafe {
-            SetWaitableTimer(self.0, &due, 0, None, std::ptr::null(), 0) != 0
-                && host_wait_for_single_object(self.0, INFINITE) == 0
-        }
+        // are relative, in 100 ns units.
+        unsafe { windows_sys::Win32::System::Threading::SetWaitableTimer(self.0, &due, 0, None, std::ptr::null(), 0) != 0 }
+    }
+
+    fn wait_us(&self, us: u32) -> bool {
+        // SAFETY: as in `arm`. The wait never polls or spins.
+        self.arm(us) && unsafe { host_wait_for_single_object(self.0, windows_sys::Win32::System::Threading::INFINITE) } == 0
     }
 }
 
@@ -92,13 +202,18 @@ impl Drop for PacerTimer {
 }
 
 thread_local! {
-    static PACER_TIMER: Option<PacerTimer> = PacerTimer::open();
+    static PACER_TIMER: Option<PacerTimer> = std::env::var("LARP_AUDIO_PACER_HIRES")
+        .ok()
+        .is_none_or(|s| s.trim() != "0")
+        .then(PacerTimer::open)
+        .flatten();
+    static SHORT_TIMER: Option<PacerTimer> = PacerTimer::open();
 }
 
 fn sleep_audio_pacer(ms: u32) {
     use super::audio::telemetry;
     let start = Instant::now();
-    let precise = PACER_TIMER.try_with(|timer| timer.as_ref().is_some_and(|timer| timer.wait(ms))).unwrap_or(false);
+    let precise = PACER_TIMER.try_with(|timer| timer.as_ref().is_some_and(|timer| timer.wait_us(ms * 1000))).unwrap_or(false);
     if precise {
         telemetry::PACER_HIGH_RES.hit();
     } else {
@@ -274,6 +389,30 @@ mod tests {
     use windows_sys::Win32::System::Threading::{
         CreateEventW, CreateMutexW, ReleaseMutex, SetEvent,
     };
+
+    #[test]
+    fn short_sleeps_are_opt_in_and_the_loading_polls_bounded() {
+        assert!(!parse_on(None) && !parse_on(Some("0")) && parse_on(Some(" on ")));
+        assert_eq!([None, Some("0"), Some("400"), Some("5000")].map(parse_load_poll_us), [800, 1000, 400, 1000]);
+        assert!(load_poll(0x23c_f729, 1) && !load_poll(0x23c_f729, 2) && !load_poll(0, 1));
+        assert_eq!(hand_over_side(0x23c_f729, 1), Some(0));
+        assert_eq!(hand_over_side(0x12_073e, 2), Some(1));
+        assert_eq!(hand_over_side(0x12_073e, 1), None);
+    }
+
+    #[test]
+    fn the_other_side_ends_a_hand_over_and_the_timer_does_too() {
+        let events = event_pair().unwrap();
+        let began = Instant::now();
+        // The event stays set for a side that comes to its sleep later.
+        unsafe { SetEvent(events[0].as_raw_handle()) };
+        assert!(hand_over_sleep(&events, 0, 500_000));
+        assert!(began.elapsed() < Duration::from_millis(400));
+        // Side 0 has set side 1's event; the next sleep of side 0 runs its time.
+        let began = Instant::now();
+        assert!(hand_over_sleep(&events, 0, 5_000));
+        assert!(began.elapsed() >= Duration::from_millis(4));
+    }
 
     #[test]
     fn spin_setting_is_off_by_default_and_bounded() {

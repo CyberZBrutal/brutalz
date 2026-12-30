@@ -293,6 +293,16 @@ pub fn run(
     } else {
         tracing::info!("script guard off: not the title image it knows");
     }
+    if std::env::var("LARP_PARACHUTE_GUARD").is_ok_and(|v| v.trim() == "0") {
+        tracing::info!("parachute guard off");
+    } else {
+        let parachute = larp_loader::enable_parachute_guard(&hash, image.base());
+        let lists = larp_loader::enable_script_list_guard(&hash, image.base());
+        if parachute || lists {
+            larp_hle::modules::d3d12x::notices_from(larp_loader::guard_notice);
+        }
+        tracing::info!(parachute, lists, "parachute guard");
+    }
     if std::env::var("LARP_POOL_GUARD").is_ok_and(|v| v.trim() == "0") {
         tracing::info!("pool guard off");
     } else if larp_loader::enable_pool_guard(&hash, image.base()) {
