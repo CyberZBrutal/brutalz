@@ -115,6 +115,16 @@ From recompdev/tequila v1.0.0 (GPL-3.0-or-later), its Classic engine, ported by 
 | Precise short sleeps while loading (off here) | recompdev/tequila v1.0.0 | `crates/larp-hle/src/modules/waits.rs` |
 | Parachute task without its object | recompdev/tequila v1.0.0 | `crates/larp-loader/src/parachute_guard.rs` |
 
+## Image fixes from PengVIn, Coroq and larp-more-better
+
+Found missing by photographing the same twelve places in each port, 2026-12-30.
+
+| Fix | From | Where |
+|---|---|---|
+| Distant power cables keep their width and most of their pixels | PengVIn c9d6c639, the places as in recompdev/tequila v1.0.0; GPL-3.0-or-later | `crates/larp-shader/src/emit/by_hash/code.rs` |
+| Windows at night, each with its own room and light instead of one white | Coroq 1.6.0 (`converts_unorm16`), GPL-3.0 | `crates/larp-shader/src/emit/lower/unorm16.rs` |
+| Lamps past about 80 m light the ground, walls and mist again | larp-more-better v0.9.1, the programs found by PandaChanMan; GPL-3.0-or-later | `crates/larp-shader/src/emit/lower/cube_arrays.rs` |
+
 ## Third-party notices
 
 See [`LICENSE`](LICENSE) for the `GPL-3.0-or-later` license text and [`packaging/frontier-launcher/THIRD-PARTY.txt`](packaging/frontier-launcher/THIRD-PARTY.txt) for unmodified redistributable runtime libraries, statically linked open-source libraries (`libdeflate` 1.27 under `MIT`, `libopus` 1.5.2 under `BSD-3-Clause`) and `RenoDX` (`MIT`, Carlos Lopez / `clshortfuse` and contributors).

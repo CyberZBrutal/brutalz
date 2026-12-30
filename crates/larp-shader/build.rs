@@ -80,6 +80,8 @@ const SCOPED_SOURCES: &[&str] = &[
     "emit/rayquery.rs",
     "emit/sites.rs",
     "emit/bitcode/opt/road.rs",
+    "emit/lower/unorm16.rs",
+    "emit/lower/cube_arrays.rs",
 ];
 
 const DATA_SOURCES: &[&str] = &[

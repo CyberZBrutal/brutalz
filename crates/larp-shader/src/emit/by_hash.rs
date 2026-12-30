@@ -960,6 +960,14 @@ const OVERRIDE_TAG: u64 = 0x6f76_6572_7269_6431;
 /// The road material's own source, which only it runs.
 const ROAD_TAG: u64 = 0x726f_6164_6d61_7431;
 // scoped-source: end
+// scoped-source: emit/lower/unorm16.rs
+/// The 16-bit steps read from images, which only programs with that number and a load have.
+const UNORM16_TAG: u64 = 0x756e_6f72_6d31_3631;
+// scoped-source: end
+// scoped-source: emit/lower/cube_arrays.rs
+/// The far lamps' profiles, a cube array only six programs read.
+const CUBE_ARRAYS_TAG: u64 = 0x6375_6265_6172_7231;
+// scoped-source: end
 const SCOPED_DOMAIN: &[u8] = b"larp-scoped-v1";
 const OVERRIDE_DOMAIN: &[u8] = b"override-v1";
 /// Sub-tags used inside the tag-4 [`Lowering`] record in [`rules_for_in`].
@@ -988,6 +996,8 @@ const TOP_LEVEL_TAGS: &[u64] = &[
     30,
     WIDE_JOINS_TAG,
     ROAD_TAG,
+    UNORM16_TAG,
+    CUBE_ARRAYS_TAG,
     RR_TEMPORAL_TAG,
     RR_SPATIAL_TAG,
     RT_PROCEDURAL_TAG,
@@ -1084,6 +1094,20 @@ fn rules_for_in(container: &[u8], sound_legacy_muls: &[u64]) -> [u8; 32] {
     if h == super::bitcode::opt::road::MATERIAL {
         f.u64(ROAD_TAG);
         f.bytes(&scoped_digest("emit/bitcode/opt/road.rs"));
+        any = true;
+    }
+    // scoped-source: end
+    // scoped-source: emit/lower/unorm16.rs
+    if program.as_ref().is_some_and(|p| super::lower::unorm16::may_hold(&p.code)) {
+        f.u64(UNORM16_TAG);
+        f.bytes(&scoped_digest("emit/lower/unorm16.rs"));
+        any = true;
+    }
+    // scoped-source: end
+    // scoped-source: emit/lower/cube_arrays.rs
+    if super::lower::cube_arrays::of(h) {
+        f.u64(CUBE_ARRAYS_TAG);
+        f.bytes(&scoped_digest("emit/lower/cube_arrays.rs"));
         any = true;
     }
     // scoped-source: end
@@ -1987,8 +2011,9 @@ mod scoped_cache_tests {
     #[test]
     fn scoped_gates_cover_every_scoped_source_and_open_all_when_unsure() {
         let names: Vec<&str> = scoped_gates(None, Features::default(), 0, false).iter().map(|g| g.0).collect();
-        // The road's file has no gate here: only its program's hash asks for it (`ROAD_TAG`).
-        assert_eq!([&names[..], &["emit/bitcode/opt/road.rs"]].concat(), crate::scoped_sources());
+        // Three files have no gate here: the road's and the far lamps', which their programs' hashes ask for (`ROAD_TAG`,
+        // `CUBE_ARRAYS_TAG`), and the 16-bit steps', which the program's code does (`UNORM16_TAG`).
+        assert_eq!([&names[..], &["emit/bitcode/opt/road.rs", "emit/lower/unorm16.rs", "emit/lower/cube_arrays.rs"]].concat(), crate::scoped_sources());
         assert!(scoped_gates(None, Features::default(), 0, false).iter().all(|g| g.1));
         for name in crate::scoped_sources() {
             assert_ne!(scoped_digest(name), [0xff; 32], "{name}");
@@ -2289,6 +2314,40 @@ mod shadow_classifier_tests {
                 &["ds_read_b32 v0, v1 offset:3040", "s_waitcnt lgkmcnt(0)", "v_cmpx_ne_u32 exec, 0, v0", &end],
             );
             assert_eq!((mark, gate), (c.counts, c.counts), "{:016x}", c.hash);
+        }
+    }
+}
+
+#[cfg(test)]
+mod cable_tests {
+    use super::{CODE, Code};
+
+    /// A power cable keeps its own width in this frame and in the last, and its coverage counts twice: one word each, on
+    /// every host, and nothing else of these programs is touched.
+    #[test]
+    fn cables_keep_their_width_and_most_of_their_pixels() {
+        const S_WAITCNT_LGKMCNT: u32 = 0xbf8c_c07f;
+        // The length and the key of the code; where the word stands, the title's, and ours.
+        const PROGRAMS: [(usize, u64, &[(usize, u32, u32)]); 4] = [
+            (2240, 0x9843_5f7c_a605_b139, &[(0x50, S_WAITCNT_LGKMCNT, 0x060e_0f07)]),
+            (2240, 0x3391_05b6_bb65_7ffe, &[(0x50, S_WAITCNT_LGKMCNT, 0x060e_0f07)]),
+            (2880, 0x1ad5_558d_f03f_1eee, &[(0x538, 0x563e_2cf0, 0x563e_2c80), (0x724, 0x5624_3ef0, 0x5624_3e80)]),
+            (4096, 0xa3b5_3569_7c89_38e3, &[(0x530, 0x5640_26f0, 0x5640_2680), (0x768, 0x5668_34f0, 0x5668_3480)]),
+        ];
+        for (len, fnv, words) in PROGRAMS {
+            let rules: Vec<&Code> = CODE.iter().filter(|r| r.len == len && r.fnv == fnv).collect();
+            assert_eq!(rules.len(), words.len(), "{fnv:#018x}");
+            for (rule, &(at, title, ours)) in rules.iter().zip(words) {
+                assert_eq!((rule.from, rule.to, rule.words, rule.every_host), (at, at + 4, &[ours][..], true), "{fnv:#018x}");
+                if title == S_WAITCNT_LGKMCNT {
+                    // v_add_f32 of one register (the coverage) to itself, right behind where it is interpolated.
+                    let register = ours >> 17 & 0xff;
+                    assert_eq!((ours >> 25, ours & 0x1ff, ours >> 9 & 0xff), (3, 0x100 | register, register), "{fnv:#018x}");
+                } else {
+                    // v_fmac_f32: 0 in the place of 0.5; what it adds to stays as it is.
+                    assert_eq!((title >> 9, title & 0x1ff, ours & 0x1ff), (ours >> 9, 0xf0, 0x80), "{fnv:#018x}");
+                }
+            }
         }
     }
 }

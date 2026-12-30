@@ -193,6 +193,16 @@ pub(super) mod intersect;
 /// Host ray queries in place of structure walks (`emit::sites`), a child module likewise.
 #[path = "rayquery.rs"]
 mod rayquery;
+
+// scoped-source: emit/lower/unorm16.rs
+#[path = "lower/unorm16.rs"]
+pub(super) mod unorm16;
+// scoped-source: end
+
+// scoped-source: emit/lower/cube_arrays.rs
+#[path = "lower/cube_arrays.rs"]
+pub(super) mod cube_arrays;
+// scoped-source: end
 /// Typed buffer accesses that move 16-bit halves, a child module likewise.
 #[path = "halves.rs"]
 mod halves;
@@ -11521,6 +11531,9 @@ impl<'a> Lower<'a> {
                         1 => 2,
                         2 => 4,
                         4 => 6,
+                        // scoped-source: emit/lower/cube_arrays.rs
+                        5 if cube_arrays::samples(un) => cube_arrays::KIND,
+                        // scoped-source: end
                         5 => 7,
                         _ => return Err("an image dimension (cube or MSAA)"),
                     };
@@ -14254,6 +14267,12 @@ impl<'a> Lower<'a> {
                 } else if name == "v_cvt_flr_i32_f32" {
                     a = self.unary(27, a);
                 }
+                // scoped-source: emit/lower/unorm16.rs
+                if name == "v_cvt_u32_f32" && unorm16::converts(self.x.p, self.def_block, inst) {
+                    let margin = self.s.m.f32(unorm16::MARGIN.to_bits());
+                    a = self.s.m.bin(c, Bin::Add, a, margin);
+                }
+                // scoped-source: end
                 // D3D's conversions saturate and give 0 for NaN, as the
                 // hardware does (checked on the RX 6700 XT and WARP).
                 let op = if name == "v_cvt_u32_f32" {
@@ -16732,6 +16751,9 @@ impl<'a> Lower<'a> {
             5 => (7, 3),
             _ => return Err("an image dimension (cube loads or MSAA)"),
         };
+        // scoped-source: emit/lower/cube_arrays.rs
+        let kind = if *dim == 5 && cube_arrays::samples(name) { cube_arrays::KIND } else { kind };
+        // scoped-source: end
         // Address VGPRs in order.
         let mut regs = Vec::new();
         for a in addr {
@@ -17118,6 +17140,11 @@ impl<'a> Lower<'a> {
                     let dir = l.cube_direction(cs[0], cs[1], cs[2]);
                     cs[..3].copy_from_slice(&dir);
                 }
+                // scoped-source: emit/lower/cube_arrays.rs
+                if kind == cube_arrays::KIND {
+                    cs = l.cube_array_direction(cs[0], cs[1], cs[2]).to_vec();
+                }
+                // scoped-source: end
                 if *unorm {
                     // Texel coordinates: divided by the size of level 0.
                     let i32t = l.s.t.i32;
@@ -17175,6 +17202,9 @@ impl<'a> Lower<'a> {
             } else {
                 (coords - usize::from(kind == 6 || kind == 7)).min(3)
             };
+            // scoped-source: emit/lower/cube_arrays.rs
+            let offsets = if kind == cube_arrays::KIND { 0 } else { offsets };
+            // scoped-source: end
             let zero = self.s.m.i32(0);
             let mut os = vec![iu; 3];
             for o in os.iter_mut().take(offsets) {
@@ -20763,6 +20793,25 @@ mod cube_least_level_tests {
     const SAMPLE_D: u32 = 0xF088_0118;
     const SAMPLE_D_CL: u32 = 0xF08C_0118;
     const A32: u32 = 0x0082_0405;
+
+    /// The far lamps' sample of the 2D array dimension becomes a cube array's in their programs alone, and the result validates.
+    #[test]
+    fn a_far_lamps_profile_is_sampled_as_a_cube_array() {
+        let sample = [0xF09C_0128, 0x0082_0409]; // image_sample_lz v4, v[9:11], s[8:15], s[16:19] dim:2d_array
+        let plain = sample_dxil(sample, 13, false);
+        let far = {
+            let _in = crate::emit::by_hash::enter_hash(0x55e5_2a40_b5d7_9b20);
+            sample_dxil(sample, 13, false)
+        };
+        // The shape in the handle's properties, an integer constant of its own.
+        let holds = |dxil: &[u8], shape: u64| {
+            let mut found = false;
+            dxil_records(dxil, |_, code, ops| found |= code == 4 && ops == [shape << 1]);
+            found
+        };
+        assert!(holds(&plain, 7) && !holds(&plain, 9));
+        assert!(holds(&far, 9));
+    }
 
     /// Scans every unabbreviated LLVM 3.7 record of a DXIL bitcode stream.
     pub(super) fn dxil_records(dxil: &[u8], mut record: impl FnMut(Option<u64>, u64, &[u64])) {

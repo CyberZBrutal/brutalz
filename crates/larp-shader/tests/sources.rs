@@ -317,7 +317,8 @@ fn scoped_marks_leave_the_digest_to_the_file_they_name() {
             }
         }
     }
-    assert_eq!(marks, 4);
+    // Four of the road material, four of the 16-bit steps read from images and seven of the far lamps.
+    assert_eq!(marks, 15);
     // What the marks hold can change without a change of the digest; what is beside them cannot.
     let marked = |inside: &str, beside: &str| {
         format!("fn a() {{ {beside} }}\n    // scoped-source: emit/x.rs\n{inside}\n    // scoped-source: end\nfn b() {{}}\n")
