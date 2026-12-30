@@ -1672,6 +1672,35 @@ pub extern "system" fn destroy_context(context: *mut *mut c_void, _alloc: *const
     FFX_OK
 }
 
+/// Ray Reconstruction gathers its picture over at least so many jitter
+/// positions, also where few pixels or none are left out. From
+/// recompdev/tequila, after Darner #1229; Vodka Continued has the same number
+/// and names NVIDIA's guide for it, section 3.6.
+const RR_PHASES: i32 = 32;
+
+/// `LARP_RR_JITTER_32=0`: as many positions with Ray Reconstruction as with
+/// Super Resolution, as up to brutalz-0.8.1.
+fn rr_min_phases_enabled() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    crate::perf_flags::env_bool_default_on(&ON, "LARP_RR_JITTER_32", "at least 32 jitter positions with Ray Reconstruction")
+}
+
+/// The jitter positions for a render width and a display width. As FSR: 8
+/// times the ratio of pixel areas, and [`RR_PHASES`] at least with `rr`.
+fn jitter_phases(render: u32, display: u32, rr: bool) -> i32 {
+    let count = (8.0f32 * (display as f32 / render as f32).powf(2.0)) as i32;
+    if rr { count.max(RR_PHASES) } else { count }
+}
+
+/// Says what the title is told of the jitter positions, when it changes.
+fn note_phases(render: u32, output: u32, rr: bool, count: i32) {
+    static SAID: AtomicU64 = AtomicU64::new(0);
+    let now = u64::from(render) << 32 | u64::from(rr) << 31 | u64::from(count as u32 & 0x7fff_ffff);
+    if SAID.swap(now, Relaxed) != now {
+        tracing::info!(render, output, ray_reconstruction = rr, count, "upscaler: jitter positions told to the title");
+    }
+}
+
 /// FSR's Halton number (`ffx_fsr3upscaler.cpp` `halton`).
 fn halton(index: i32, base: i32) -> f32 {
     let (mut f, mut result) = (1.0f32, 0.0f32);
@@ -1718,8 +1747,12 @@ pub extern "system" fn query(context: *mut *mut c_void, desc: *mut u8) -> u32 {
             if render == 0 || out.is_null() {
                 return FFX_PARAMETER;
             }
-            // As FSR: 8 times the ratio of pixel areas.
-            let count = (8.0f32 * (display as f32 / render as f32).powf(2.0)) as i32;
+            // SAFETY: made by `create_context`, alive until the title destroys
+            // it.
+            let made = (!ctx.is_null()).then(|| unsafe { (*ctx.cast::<Context>()).rr });
+            let rr = made.unwrap_or_else(|| upscaler() == DLSS_RR) && !RR_BROKEN.load(Relaxed);
+            let count = jitter_phases(render, display, rr && rr_min_phases_enabled());
+            note_phases(render, display, rr, count);
             // SAFETY: the title's out pointer.
             unsafe { out.write(count) };
             FFX_OK
@@ -1793,6 +1826,43 @@ fn perf_quality(ratio: f32) -> i32 {
     }
 }
 
+/// `LARP_RR_AUTO_EXPOSURE=1`: Ray Reconstruction is made with auto exposure
+/// where Super Resolution would be, as up to brutalz-0.8.1.
+fn rr_auto_exposure_enabled() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    crate::perf_flags::env_bool_default_off(&ON, "LARP_RR_AUTO_EXPOSURE", "auto exposure with Ray Reconstruction")
+}
+
+/// Whether a feature is made with auto exposure: where the title asks for it
+/// or gives no exposure texture, and never for Ray Reconstruction, which works
+/// out its own exposure and takes the title's texture where there is one
+/// (`rr_too`: [`rr_auto_exposure_enabled`]). From recompdev/tequila, after
+/// Darner #1229; larp-more-better has the same rule.
+fn wants_auto_exposure(ctx_flags: u32, exposure_given: bool, rr: bool, rr_too: bool) -> bool {
+    (!rr || rr_too) && (ctx_flags & FFX_AUTO_EXPOSURE != 0 || !exposure_given)
+}
+
+/// What a feature is made with, of the context's flags.
+fn creation_flags(ctx_flags: u32, auto_exposure: bool) -> i32 {
+    let mut flags = 0;
+    if ctx_flags & FFX_HDR != 0 {
+        flags |= DLSS_IS_HDR;
+    }
+    if ctx_flags & FFX_DISPLAY_RESOLUTION_MV == 0 {
+        flags |= DLSS_MV_LOW_RES;
+    }
+    if ctx_flags & FFX_MV_JITTERED != 0 {
+        flags |= DLSS_MV_JITTERED;
+    }
+    if ctx_flags & FFX_DEPTH_INVERTED != 0 {
+        flags |= DLSS_DEPTH_INVERTED;
+    }
+    if auto_exposure {
+        flags |= DLSS_AUTO_EXPOSURE;
+    }
+    flags
+}
+
 /// Inputs prepared for the first RR evaluation if feature creation succeeds.
 struct RrCreateInputs {
     render: [u32; 2],
@@ -1821,22 +1891,7 @@ fn make_feature(
     }
     let map = Map { params, layout: ngx.layout };
     let quality = perf_quality(render[0] as f32 / output[0].max(1) as f32);
-    let mut flags = 0;
-    if ctx.flags & FFX_HDR != 0 {
-        flags |= DLSS_IS_HDR;
-    }
-    if ctx.flags & FFX_DISPLAY_RESOLUTION_MV == 0 {
-        flags |= DLSS_MV_LOW_RES;
-    }
-    if ctx.flags & FFX_MV_JITTERED != 0 {
-        flags |= DLSS_MV_JITTERED;
-    }
-    if ctx.flags & FFX_DEPTH_INVERTED != 0 {
-        flags |= DLSS_DEPTH_INVERTED;
-    }
-    if auto_exposure {
-        flags |= DLSS_AUTO_EXPOSURE;
-    }
+    let flags = creation_flags(ctx.flags, auto_exposure);
     map.set_u32(c"CreationNodeMask", 1);
     map.set_u32(c"VisibilityNodeMask", 1);
     map.set_u32(c"Width", render[0]);
@@ -2336,7 +2391,7 @@ pub extern "system" fn dispatch(context: *mut *mut c_void, desc: *const u8) -> u
                 let mut slot = feature_slot(rr, &ctx.feature, &ctx.rr_feature)
                     .lock()
                     .unwrap_or_else(|e| e.into_inner());
-                let auto_exposure = ctx.flags & FFX_AUTO_EXPOSURE != 0 || exposure.is_none();
+                let auto_exposure = wants_auto_exposure(ctx.flags, exposure.is_some(), rr, rr && rr_auto_exposure_enabled());
                 let size_ok = |made: [u32; 2], asked: [u32; 2]| {
                     if rr {
                         made == asked
@@ -2629,6 +2684,37 @@ mod tests {
 
     const NGX_SUCCESS: u32 = 1;
     const NGX_FAIL: u32 = 0xBAD0_0000;
+
+    #[test]
+    fn ray_reconstruction_has_at_least_32_jitter_positions_and_sr_is_as_before() {
+        use super::jitter_phases;
+        // At 3840 wide: Native, Quality, Balanced, Performance.
+        for (render, sr) in [(3840, 8), (2560, 18), (2224, 23), (1920, 32)] {
+            assert_eq!(jitter_phases(render, 3840, false), sr, "{render}");
+            assert_eq!(jitter_phases(render, 3840, true), 32, "{render}");
+        }
+        // Ultra Performance has more already.
+        assert_eq!([jitter_phases(1280, 3840, false), jitter_phases(1280, 3840, true)], [72; 2]);
+    }
+
+    #[test]
+    fn ray_reconstruction_never_has_auto_exposure_and_sr_is_as_before() {
+        use super::{
+            DLSS_AUTO_EXPOSURE, DLSS_DEPTH_INVERTED, DLSS_IS_HDR, DLSS_MV_JITTERED, DLSS_MV_LOW_RES, FFX_AUTO_EXPOSURE,
+            FFX_DEPTH_INVERTED, FFX_DISPLAY_RESOLUTION_MV, FFX_HDR, FFX_MV_JITTERED, creation_flags, wants_auto_exposure,
+        };
+        for (flags, given, sr) in [(0, true, false), (0, false, true), (FFX_AUTO_EXPOSURE, true, true), (FFX_AUTO_EXPOSURE, false, true)] {
+            assert_eq!(wants_auto_exposure(flags, given, false, false), sr);
+            assert!(!wants_auto_exposure(flags, given, true, false));
+            // The switch: Ray Reconstruction as Super Resolution.
+            assert_eq!(wants_auto_exposure(flags, given, true, true), sr);
+        }
+        let all = FFX_HDR | FFX_DEPTH_INVERTED | FFX_MV_JITTERED;
+        let made = DLSS_IS_HDR | DLSS_DEPTH_INVERTED | DLSS_MV_JITTERED | DLSS_MV_LOW_RES;
+        assert_eq!(creation_flags(all, false), made);
+        assert_eq!(creation_flags(all, true), made | DLSS_AUTO_EXPOSURE);
+        assert_eq!(creation_flags(all | FFX_DISPLAY_RESOLUTION_MV, false), made & !DLSS_MV_LOW_RES);
+    }
 
     #[test]
     fn failed_rr_retries_sr_on_the_same_dispatch() {
