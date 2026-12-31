@@ -2,6 +2,45 @@
 
 Base: larp-more-better v0.6.3 (`af6892c`, engine `e605cbd`), unchanged apart from what is listed here.
 
+## brutalz-0.8.2 (2026-12-31)
+
+Fixes from other ports, read side by side with brutalz (who made each: `CREDITS.md`). Only the shaders concerned are
+translated again; the rest of the shader cache stays.
+
+Picture, seen against nine builds of eight other ports in the same places at 4K:
+
+- Windows at night have their own light again. The number of each window's material was read one too low from a 16-bit
+  image, so most took one and the same white. Fewer of them are lit now, the same ones as in five other ports. Not
+  compared with a real Xbox. (Coroq)
+- Lamps past about 80 m light their surroundings again, and signs that stayed dark are lit (`LARP_CUBE_ARRAYS=0` turns it
+  off). (larp-more-better)
+- Distant power cables are whole. (PengVIn, as in Tequila)
+- With DLSS at native resolution, textures take the game's own sharpness: 6% more fine detail in twelve captures, no more
+  flicker. `LARP_TEXTURE_BIAS=0.58` or `texture_bias = 0.5` is about as before. Other DLSS modes, Ray Reconstruction and
+  the other upscalers are unchanged.
+- Borderless on a screen that is not 16:9: the finished picture was shrunk and stretched back by Windows. The window now
+  has the picture's own shape (`LARP_BORDERLESS_STRETCH=1` goes back). On a 4096x2160 screen, 30% more fine detail in
+  twelve captures. No difference on a 16:9 screen. (larp-more-better)
+
+Frame generation 2x (DLSS, with V-Sync and frame limits off):
+
+- The layer paces the game's ticks in place of the driver. 4K native, two runs each: 71.0 to 73.0 fps, 1% low 56.5 to
+  61.5, frames 30% over their neighbours 58 to 12 a run, latency 46.5 to 50.1 ms. `LARP_TICK_HOLD=0` turns it off,
+  `=1` has it without frame generation too (more fps, more latency). (Tequila)
+
+Stability:
+
+- Guards for title crashes, missing script lists and frame pools not set up yet; the save's deadline in milliseconds; an
+  audio command ring of eight slots; a cap for the particles' sprite dispatches. (larp-more-better, Vodka Continued)
+- The card is kept awake behind menus, and a guard for the parachute. (Tequila)
+- Animated wallpapers no longer draw behind the game in borderless.
+
+Options, off by default: `LARP_REFLEX_MIN_QUEUE=1`, `LARP_TITLE_PRIORITY_MAX` and `LARP_SHORT_SLEEP_HIRES`.
+
+Measured on an RTX 4090 and i9-14900K at 4K native DLSS without frame generation, fast-drive (VIrage), 0.8.1 (three
+runs) / this without the sharper textures (four) / with them (three): 40.5 / 40.4 / 40.3 fps, 1% low 33.4 / 33.1 / 32.9,
+frames 30% over their neighbours 4.7 / 6.2 / 6.0 a run, latency 42.5 / 42.6 / 42.7 ms.
+
 ## brutalz-0.8.1 (2026-12-23)
 
 Fixes from VODKA v0.9.1 (who made each: `CREDITS.md`). The shader cache stays as it is.
