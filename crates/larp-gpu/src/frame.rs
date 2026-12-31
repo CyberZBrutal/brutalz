@@ -12,7 +12,7 @@
 
 use std::cell::RefCell;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use crate::object::{HRESULT, S_FALSE, S_OK, This};
@@ -181,6 +181,15 @@ static WINDOW_FOCUSED: AtomicBool = AtomicBool::new(true);
 static UNFOCUSED_CAP_US: AtomicU64 = AtomicU64::new(0);
 static UNFOCUSED_CAP_INIT: std::sync::Once = std::sync::Once::new();
 static PACING_OVERRIDE_NS: AtomicU64 = AtomicU64::new(0);
+/// brutalz: pictures shown for each of the title's frames now, generated ones included (1: none generated). The frame
+/// rate limit counts the pictures shown, so the title's own interval is this many times the limit's.
+static SHOWN_EACH: AtomicU32 = AtomicU32::new(1);
+/// A new count is followed once it stood for this many frames: a menu or a lost input switches generation off and on.
+const SHOWN_EACH_AFTER: u32 = 8;
+/// The limit never asks the title for fewer frames than thirty a second (rounded up): fewer are generated instead.
+const SLOWEST_LIMITED_US: u64 = 33_340;
+/// "Unlimited" is a thousand frames a second.
+const UNLIMITED_US: u64 = 1_000;
 static VBLANK_HOLD_NS: AtomicU64 = AtomicU64::new(0);
 
 /// Frame pacing mode (`LARP_FRAME_PACING`, #72):
@@ -478,8 +487,71 @@ fn with_override(interval: Duration) -> Duration {
     }
 }
 
+/// `LARP_FRAME_LIMIT_COUNTS=game`: the limit counts the title's own frames, as up to brutalz-0.8.3.
+fn limit_counts_shown() -> bool {
+    static SHOWN: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *SHOWN.get_or_init(|| !std::env::var("LARP_FRAME_LIMIT_COUNTS").is_ok_and(|v| v.trim().eq_ignore_ascii_case("game")))
+}
+
+/// The limit picked in F10, the settings file or `LARP_FRAME_RATE`, in microseconds a picture; none when unlimited or
+/// left to the title.
+fn shown_limit_us() -> Option<u64> {
+    limit_counts_shown().then(|| STARTUP_OVERRIDE_US.load(Ordering::Acquire)).filter(|&us| us > UNLIMITED_US)
+}
+
+/// The most frames to generate to each of the title's under the limit, up to the `generated` asked for: 60 with 3x asked
+/// for shows 2x, thirty frames of the title's own and not twenty.
+pub(crate) fn within_limit(generated: u32) -> u32 {
+    shown_limit_us().map_or(generated, |us| generated.min(most_generated(us)))
+}
+
+fn most_generated(limit_us: u64) -> u32 {
+    u32::try_from((SLOWEST_LIMITED_US / limit_us.max(1)).max(1) - 1).unwrap_or(u32::MAX)
+}
+
+fn with_generated(title: Duration, limited: bool, shown_each: u32) -> Duration {
+    if limited { title.saturating_mul(shown_each.max(1)) } else { title }
+}
+
+/// What the generator in charge shows for each of the title's frames.
+fn shown_each_now() -> u32 {
+    let shown = if crate::slfg::live() {
+        crate::slfg::generated_now() + 1
+    } else if crate::xefg::presents() {
+        crate::xefg::shown_each()
+    } else if crate::dlssfg::running() == Some(crate::dlssfg::Generator::Skodar) {
+        crate::skodar::shown_each()
+    } else {
+        crate::dlssfg::generated_each() + 1
+    };
+    shown.clamp(1, 6)
+}
+
+fn follow_shown_each(now: u32) {
+    static SEEN: AtomicU32 = AtomicU32::new(1);
+    static STOOD: AtomicU32 = AtomicU32::new(0);
+    if now == SHOWN_EACH.load(Ordering::Relaxed) || SEEN.swap(now, Ordering::Relaxed) != now {
+        STOOD.store(0, Ordering::Relaxed);
+        return;
+    }
+    if STOOD.fetch_add(1, Ordering::Relaxed) + 2 < SHOWN_EACH_AFTER {
+        return;
+    }
+    STOOD.store(0, Ordering::Relaxed);
+    commit(|| SHOWN_EACH.swap(now, Ordering::AcqRel) != now);
+    if let Some(us) = shown_limit_us() {
+        tracing::info!(
+            limit = (1_000_000 + us / 2) / us,
+            shown_for_each_frame = now,
+            title_interval = ?title_schedule(),
+            "frame interval: the limit counts the pictures shown"
+        );
+    }
+}
+
 #[inline]
 fn title_with_focus(title: Duration) -> Duration {
+    let title = with_generated(title, shown_limit_us().is_some(), SHOWN_EACH.load(Ordering::Acquire));
     interval_for_focus(
         title,
         WINDOW_FOCUSED.load(Ordering::Acquire),
@@ -834,6 +906,9 @@ pub(crate) extern "system" fn wait(
 
 fn wait_for(kind: u32, timeout_ms: u32, flags: u32, begin: impl FnOnce(u64)) -> HRESULT {
     let origin = kind == ORIGIN;
+    if origin {
+        follow_shown_each(shown_each_now());
+    }
     let mut next = next_tick(kind);
     let limit = Duration::from_millis(u64::from(timeout_ms));
     let is_blocking_wait = limit >= next.interval;
@@ -1276,6 +1351,51 @@ pub(crate) mod tests {
             *last = next.tick;
         }
         now
+    }
+
+    #[test]
+    fn the_limit_counts_the_pictures_shown_once_generation_stands() {
+        let _guard = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        calm_schedule();
+        let follow = |each: u32| (0..SHOWN_EACH_AFTER).for_each(|_| follow_shown_each(each));
+        apply_live_fps(Some(120));
+        assert_eq!(title_schedule(), Duration::from_micros(8_333));
+        (0..SHOWN_EACH_AFTER - 1).for_each(|_| follow_shown_each(3));
+        assert_eq!(title_schedule(), Duration::from_micros(8_333), "a count that did not stand yet");
+        follow_shown_each(3);
+        assert_eq!((title_schedule(), clock_interval()), (Duration::from_micros(24_999), Duration::from_micros(24_999)));
+        // A frame without generation in between is not followed.
+        follow_shown_each(1);
+        follow_shown_each(3);
+        assert_eq!(clock_interval(), Duration::from_micros(24_999));
+        apply_live_fps(Some(1000));
+        assert_eq!(clock_interval(), Duration::from_micros(1_000), "unlimited stays so");
+        apply_live_fps(Some(60));
+        follow(2);
+        assert_eq!(clock_interval(), Duration::from_micros(33_334));
+        // The title's own interval, with no limit of ours, is its own frames'.
+        apply_live_fps(None);
+        let _ = set_interval(std::ptr::null(), std::ptr::null(), 16_667, 1, 0);
+        assert_eq!(clock_interval(), SIXTIETH);
+        follow(1);
+        calm_schedule();
+    }
+
+    #[test]
+    fn a_limit_generates_fewer_frames_before_the_title_draws_under_thirty() {
+        let most = |fps: u32| most_generated(fps_to_interval_us(fps));
+        assert_eq!([30, 40, 50, 60, 90, 120, 144].map(most), [0, 0, 0, 1, 2, 3, 3]);
+        assert!(most(240) >= 5);
+        let _guard = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        calm_schedule();
+        assert_eq!(within_limit(5), 5);
+        apply_live_fps(Some(1000));
+        assert_eq!(within_limit(5), 5);
+        apply_live_fps(Some(60));
+        assert_eq!([0, 1, 2, 5].map(within_limit), [0, 1, 1, 1]);
+        apply_live_fps(Some(120));
+        assert_eq!([0, 2, 5].map(within_limit), [0, 2, 3]);
+        calm_schedule();
     }
 
     #[test]

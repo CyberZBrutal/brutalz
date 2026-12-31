@@ -69,7 +69,7 @@ impl Field<'_> {
             "display_mode" => "Play in a window, fill the screen, or hide the window borders.",
             "monitor" => "Chooses which screen shows the game.",
             "launcher_pacing" => "Controls how the runtime spaces frames to keep motion smooth.",
-            "frame_rate" => "Limits frames per second. A lower cap can reduce heat and power use.",
+            "frame_rate" => "Limits the frames shown per second, generated ones included. A lower cap can reduce heat and power use.",
             "hdr" => "Shows brighter highlights and more color on compatible screens.",
             "hdr_paper_white" => "Adjusts how bright menus and on-screen details look with HDR on.",
             key if key == FIELDS[21].key => "Shows button hints for your controller or keyboard.",

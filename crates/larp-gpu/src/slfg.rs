@@ -1420,6 +1420,7 @@ fn switch(functions: &Functions, state: &mut State, on: bool, wanted: u32, size:
 
 fn switch_to(functions: &Functions, state: &mut State, on: bool, wanted: u32, size: [u32; 2], target: Option<u32>) {
     switch_options(functions, state, on, wanted, size, target);
+    FG_GENERATED.store(if state.on { state.generated } else { 0 }, Relaxed);
     crate::pacing::note_accepted(if state.on { state.generated } else { 0 }, state.on && state.dynamic_target.is_some());
 }
 
@@ -1729,6 +1730,7 @@ fn resize_off(s: &mut State, set_off: impl FnOnce() -> i32) -> bool {
     s.on = false;
     FG_ON.store(false, Relaxed);
     s.generated = 0;
+    FG_GENERATED.store(0, Relaxed);
     s.untagged_streak = 0;
     SWITCHES_OFF.fetch_add(1, Relaxed);
     FG_PER.store(1, Relaxed);
@@ -1739,6 +1741,12 @@ fn resize_off(s: &mut State, set_off: impl FnOnce() -> i32) -> bool {
 }
 
 static FG_ON: AtomicBool = AtomicBool::new(false);
+static FG_GENERATED: AtomicU32 = AtomicU32::new(0);
+
+/// The frames DLSS-G was last told to generate to each of the title's (0: off).
+pub(crate) fn generated_now() -> u32 {
+    FG_GENERATED.load(Relaxed)
+}
 
 pub(crate) fn is_on() -> bool {
     FG_ON.load(Relaxed)

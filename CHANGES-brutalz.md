@@ -2,6 +2,16 @@
 
 Base: larp-more-better v0.6.3 (`af6892c`, engine `e605cbd`), unchanged apart from what is listed here.
 
+## brutalz-0.8.4 (draft, not released)
+
+- F10, Frame Rate Limit now counts the frames on screen, generated ones included, which is the number F10's counter shows:
+  120 with 3x is 40 frames drawn by the game. Up to 0.8.3 it counted only the game's own, so a limit of 60 or 120 did
+  nothing visible when the card drew 45 and 3x showed 135.
+- The limit never makes the game draw under 30 frames a second: the multiplier goes down instead. 60 with 3x shows 2x (30
+  drawn, 60 shown), and 30 or 40 show no generated frames.
+- Whoever had a limit together with frame generation sees fewer frames than before with the same number: for 60 drawn and
+  120 shown, pick 120 with 2x. `LARP_FRAME_LIMIT_COUNTS=game` in env.ini goes back to counting the game's own.
+
 ## brutalz-0.8.3 (2026-12-31)
 
 - Frame generation: the scenery no longer flickers when driving fast on RTX 40. Two causes. larp's own path told DLSS the

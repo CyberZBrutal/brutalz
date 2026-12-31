@@ -319,7 +319,7 @@ pub const SETTINGS: &[Setting] = &[
         key: "frame_rate",
         page: Page::Picture,
         label: "Frame-rate cap",
-        about: "Frames a second the title aims for: the frame interval it asks for and the least step of its game clock. Frame generation adds to them: 60 with 2x shows up to 120.",
+        about: "Frames a second the title aims for: the frame interval it asks for and the least step of its game clock. Generated frames count: 120 with 3x is 40 of the title's own. It never asks for fewer than 30 of them: the multiplier goes down instead.",
         // video.frameRateLimit: frame_settings_apply_display_q makes the
         // target interval and the game timer's least step from it at
         // every apply.

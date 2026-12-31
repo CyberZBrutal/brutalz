@@ -394,8 +394,8 @@ pub const CATALOG: [SettingSpec; SETTING_COUNT] = [
         options: &["Unlimited", "30 FPS", "40 FPS", "60 FPS", "120 FPS", "240 FPS"],
         default: 0,
         blurb: [
-            "Caps the frames the game itself draws each second.",
-            "Frame generation adds to them: 60 with 2x shows up to 120.",
+            "Caps the frames shown each second, generated ones too.",
+            "120 with 3x is 40 drawn by the game, never under 30.",
         ],
     },
     SettingSpec {

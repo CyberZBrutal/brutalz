@@ -409,6 +409,7 @@ impl DisplayCap {
         if crate::pacing::active() {
             return crate::pacing::policy_generated(crate::pacing::request(), crate::pacing::refresh(), generated, min);
         }
+        let generated = crate::frame::within_limit(generated);
         if generated == 0 || (min == 0 && !matches!(target, TargetRate::Fps(_))) {
             return generated;
         }

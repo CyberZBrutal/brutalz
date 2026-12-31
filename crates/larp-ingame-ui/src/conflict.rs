@@ -6,7 +6,7 @@ pub enum Conflict {
 }
 
 impl Conflict {
-    // brutalz: no conflict between a frame rate limit and 3x and up: the limit counts the game's own frames, so 60 with 3x is 60 real ones.
+    // brutalz: no conflict between a frame rate limit and 3x and up: the limit lowers the multiplier itself before the game draws under 30 (larp_gpu::frame::within_limit).
     pub const ALL: [Conflict; 1] = [Conflict::RayReconstruction];
 
     pub fn title(self) -> &'static str {
