@@ -3,42 +3,33 @@ use crate::settings::{SettingId, Settings, value};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Conflict {
     RayReconstruction,
-    Fixed60TripleFg,
 }
 
 impl Conflict {
-    pub const ALL: [Conflict; 2] = [
-        Conflict::RayReconstruction,
-        Conflict::Fixed60TripleFg,
-    ];
+    // brutalz: no conflict between a frame rate limit and 3x and up: the limit counts the game's own frames, so 60 with 3x is 60 real ones.
+    pub const ALL: [Conflict; 1] = [Conflict::RayReconstruction];
 
     pub fn title(self) -> &'static str {
         match self {
             Conflict::RayReconstruction => "Ray Reconstruction mismatch",
-            Conflict::Fixed60TripleFg => "Skodar 3× or more on a fixed 60 Hz",
         }
     }
 
     pub fn why(self) -> &'static str {
         match self {
             Conflict::RayReconstruction => "It only works with DLSS as the upscaler.",
-            Conflict::Fixed60TripleFg => {
-                "3× or more under a 60 FPS cap leaves 20 or fewer real frames a second, which feels sluggish."
-            }
         }
     }
 
     pub fn involves(self) -> &'static [SettingId] {
         match self {
             Conflict::RayReconstruction => &[SettingId::RayReconstruction, SettingId::Upscaler],
-            Conflict::Fixed60TripleFg => &[SettingId::Refresh, SettingId::FrameGen],
         }
     }
 
     pub fn fix(self) -> (SettingId, u8) {
         match self {
             Conflict::RayReconstruction => (SettingId::RayReconstruction, value::OFF),
-            Conflict::Fixed60TripleFg => (SettingId::FrameGen, value::FG_2X),
         }
     }
 
@@ -49,10 +40,6 @@ impl Conflict {
                     && s
                         .known(SettingId::Upscaler)
                         .is_some_and(|u| u != value::UPSCALER_DLSS)
-            }
-            Conflict::Fixed60TripleFg => {
-                s.known(SettingId::Refresh) == Some(value::FPS_60)
-                    && s.known(SettingId::FrameGen).is_some_and(|fg| fg >= value::FG_3X)
             }
         }
     }
@@ -112,20 +99,12 @@ mod tests {
 
     #[test]
     fn each_conflict_is_detected_and_its_fix_clears_only_it() {
-        let cases = [
-            (
-                Conflict::RayReconstruction,
-                clean()
-                    .with(SettingId::RayReconstruction, value::ON)
-                    .with(SettingId::Upscaler, 1),
-            ),
-            (
-                Conflict::Fixed60TripleFg,
-                clean()
-                    .with(SettingId::Refresh, value::FPS_60)
-                    .with(SettingId::FrameGen, value::FG_3X),
-            ),
-        ];
+        let cases = [(
+            Conflict::RayReconstruction,
+            clean()
+                .with(SettingId::RayReconstruction, value::ON)
+                .with(SettingId::Upscaler, 1),
+        )];
         for (c, s) in cases {
             let set = ConflictSet::detect(&s);
             assert_eq!(set.iter().collect::<Vec<_>>(), vec![c]);
@@ -139,16 +118,12 @@ mod tests {
     }
 
     #[test]
-    fn every_multiplier_from_3x_up_conflicts_with_a_60_fps_cap_and_2x_does_not() {
-        let at_60 = clean().with(SettingId::Refresh, value::FPS_60);
-        for fg in [value::FG_OFF, value::FG_2X] {
-            assert!(ConflictSet::detect(&at_60.with(SettingId::FrameGen, fg)).is_empty(), "{fg}");
-        }
-        for fg in value::FG_3X..=value::FG_6X {
-            let s = at_60.with(SettingId::FrameGen, fg);
-            assert_eq!(ConflictSet::detect(&s).iter().collect::<Vec<_>>(), vec![Conflict::Fixed60TripleFg], "{fg}");
-            let (id, v) = Conflict::Fixed60TripleFg.fix();
-            assert!(ConflictSet::detect(&s.with(id, v)).is_empty(), "{fg}");
+    fn no_frame_rate_limit_conflicts_with_any_multiplier() {
+        for cap in value::FPS_UNLIMITED..=value::FPS_240 {
+            for fg in value::FG_OFF..=value::FG_6X {
+                let s = clean().with(SettingId::Refresh, cap).with(SettingId::FrameGen, fg);
+                assert!(ConflictSet::detect(&s).is_empty(), "{cap} {fg}");
+            }
         }
     }
 

@@ -49,7 +49,7 @@ fn link(id: SettingId) -> Link {
             takes: Takes::Start,
         },
         SettingId::Reflex => Link::Opt { key: "reflex", picks: &["off", "on", "boost"] },
-        SettingId::Refresh => Link::Opt { key: "frame_rate", picks: &["unlimited", "30", "60", "120"] },
+        SettingId::Refresh => Link::Opt { key: "frame_rate", picks: &["unlimited", "30", "40", "60", "120", "240"] },
         SettingId::TextureDetail => {
             Link::Opt { key: "texture_detail", picks: &["full", "1 level down", "2 levels down"] }
         }

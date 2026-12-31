@@ -1444,10 +1444,10 @@ function Set-FrameGenerationEnvironment($Options, [string]$SettingsPath, [string
         if ($mfgRequested -and (Test-Streamline $BinDir $env:LARP_STREAMLINE_DIR $env:LARP_DLSS_PATH)) {
             $env:LARP_FG_BACKEND = 'native'
         }
-    } elseif ($GpuName -match 'GeForce RTX\s*40\d\d' -and -not (Find-MfgUnlockerDll $BinDir $env:LARP_MFG_UNLOCKER_DLL)) {
-        # brutalz: on RTX 40 without the MFG Unlocker DLL, Streamline's DLSS-G stops at 2x (3x and up are refused
-        # as "invalid state"), while larp's own path with the built-in Ada unlocker (crates/larp-gpu/src/mfg.rs)
-        # makes 2x to 6x. With the DLL, Streamline as before.
+    } elseif ($GpuName -match 'GeForce RTX\s*40\d\d' -and -not (Find-MfgUnlockerDll $BinDir $env:LARP_MFG_UNLOCKER_DLL) -and
+        -not ([string]$generator -in @('', 'default', 'auto', 'dlss') -and (Test-Streamline $BinDir $env:LARP_STREAMLINE_DIR $env:LARP_DLSS_PATH))) {
+        # brutalz: RTX 40 took larp's own path up to 0.8.2. It still does for the generators that are not DLSS
+        # (Streamline only makes DLSS frames) and when a Streamline file is missing.
         $env:LARP_FG_BACKEND = 'native'
     } elseif ($Options['streamline'] -ne 'off' -and -not $XessOn) {
         $env:LARP_FG_BACKEND = 'streamline'

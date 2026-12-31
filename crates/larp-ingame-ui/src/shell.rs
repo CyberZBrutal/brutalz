@@ -1511,12 +1511,13 @@ mod tests {
     #[test]
     fn a_manual_edit_after_auto_fix_retires_the_undo_and_keeps_the_toast_honest() {
         let boot = Rig::quiet_boot()
-            .with(SettingId::Refresh, value::FPS_60)
-            .with(SettingId::FrameGen, value::FG_3X);
+            .with(SettingId::RayReconstruction, value::ON)
+            .with(SettingId::Upscaler, 1)
+            .with(SettingId::FrameGen, value::FG_2X);
         let mut r = Rig::new(boot);
         r.key(Key::F10);
         r.key(Key::X);
-        assert_eq!(r.shell.settings().get(SettingId::FrameGen), value::FG_2X);
+        assert_eq!(r.shell.settings().get(SettingId::RayReconstruction), value::OFF);
         assert!(r.shell.undo_available());
         r.focus(SettingId::FrameGen);
         r.key(Key::Left);
@@ -1531,7 +1532,7 @@ mod tests {
         assert_eq!(v.notice_kind, ToastKind::AutoFixed);
         assert_eq!(
             v.fixed.get(0),
-            Some((SettingId::FrameGen, value::FG_3X, value::FG_2X))
+            Some((SettingId::RayReconstruction, value::ON, value::OFF))
         );
     }
 

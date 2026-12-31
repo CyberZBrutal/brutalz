@@ -158,9 +158,9 @@ fn the_streamline_row_keeps_fg_backend_and_leaves_the_frame_generator_alone() {
 #[test]
 fn values_the_sheet_cannot_show_stay_custom_and_layer_defaults_show_at_boot() {
     let path = scratch("boot").join("settings.ini");
-    std::fs::write(&path, "frame_rate = 40\nupscaler_mode = ultra performance\n").expect("settings.ini");
+    std::fs::write(&path, "frame_rate = 90\nupscaler_mode = ultra performance\n").expect("settings.ini");
     let boot = boot_from(&fresh(path));
-    assert_eq!(boot.known(SettingId::Refresh), None, "40 FPS has no row and is kept as is");
+    assert_eq!(boot.known(SettingId::Refresh), None, "90 FPS has no row and is kept as is");
     assert_eq!(boot.known(SettingId::UpscaleQuality), None, "ultra performance has no row and is kept as is");
     assert_eq!(boot.label(SettingId::Refresh), larp_ingame_ui::settings::CUSTOM);
 
@@ -257,8 +257,8 @@ fn every_frame_generation_multiplier_has_a_quick_row_and_is_kept() {
 }
 
 #[test]
-fn thirty_fps_has_a_row_and_other_caps_stay_custom() {
-    for (text, shown) in [("frame_rate = 30", Some(value::FPS_30)), ("frame_rate = 40", None), ("frame_rate = 240", None)] {
+fn every_cap_the_title_takes_has_a_row_and_other_caps_stay_custom() {
+    for (text, shown) in [("frame_rate = 30", Some(value::FPS_30)), ("frame_rate = 40", Some(value::FPS_40)), ("frame_rate = 240", Some(value::FPS_240)), ("frame_rate = 90", None)] {
         let path = scratch("caps").join("settings.ini");
         std::fs::write(&path, text).expect("settings.ini");
         assert_eq!(boot_from(&fresh(path)).known(SettingId::Refresh), shown, "{text}");

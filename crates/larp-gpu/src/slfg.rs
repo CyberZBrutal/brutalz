@@ -5,7 +5,7 @@
 //!
 //! `LARP_FG_BACKEND` picks the backend of DLSS frame generation:
 //!
-//! - `streamline` (opt-in, never the default): Streamline's `sl.interposer.dll`
+//! - `streamline` (what brutalz's launchers pick for DLSS on NVIDIA cards, RTX 40 included): Streamline's `sl.interposer.dll`
 //!   and its plugins (`sl.dlss_g.dll`, `sl.reflex.dll`, `sl.pcl.dll`,
 //!   `sl.common.dll`, `nvngx_dlssg.dll`) are loaded from a folder
 //!   ([`dir`]) when the host device is made; the direct queue is made through
@@ -16,7 +16,7 @@
 //!   [`crate::dlssfg`] takes at the title's upscaler dispatch, and with
 //!   constants made from the same camera. Reflex's sleep and PCL markers
 //!   ([`crate::reflex`]) go through Streamline (DLSS-G needs them).
-//! - `ngx` (the default, on Windows and under Wine alike): larp's own path, NGX's frame generation
+//! - `ngx` (without the variable, on Windows and under Wine alike): larp's own path, NGX's frame generation
 //!   evaluated by the layer and paced by its own thread ([`crate::dlssfg`]).
 //!
 //! `LARP_STREAMLINE_DIR` names the folder; without it the first of
@@ -37,7 +37,8 @@
 //! and refuses every creation on the `ngx` path (`0xBAD00001`).
 //!
 //! Without `LARP_FG_BACKEND=streamline` (or that pick) nothing of this module runs:
-//! [`init`] is not called, nothing is loaded, and every hook in
+//! (and on RTX 40 when the built-in unlocker does not know the `nvngx_dlssg.dll` in use, as Streamline would stay at 2x)
+//! [`init`] is not called or gives up, and every hook in
 //! `crate::host`, `crate::dlssfg` and `crate::reflex` sees it as off.
 
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
@@ -414,10 +415,14 @@ fn load_and_init() -> Result<(), String> {
         render_api: abi::RENDER_API_D3D12,
     };
     let code = init_with_prepared_provider(
-        || prepare_ada_provider(&search_dirs, verify),
+        || {
+            prepare_ada_provider(&search_dirs, verify);
+            !crate::mfg::streamline_held_at_2x()
+        },
         // SAFETY: a filled preferences structure; the library copies what it keeps.
         || unsafe { (sl.init)(&preferences, abi::SDK_VERSION) },
-    );
+    )
+    .ok_or("the built-in MFG unlocker does not know this nvngx_dlssg.dll, and Streamline would stay at 2x with it on RTX 40")?;
     if code != 0 {
         return Err(format!("slInit failed: {} ({code})", abi::result_name(code)));
     }
@@ -463,13 +468,16 @@ fn load_and_init() -> Result<(), String> {
 #[test]
 fn provider_is_prepared_before_streamline_can_cache_the_limit() {
     let patched = std::cell::Cell::new(false);
-    let cached_limit = init_with_prepared_provider(|| patched.set(true), || if patched.get() { 4 } else { 2 });
-    assert_eq!(cached_limit, 4);
+    let prepare = || {
+        patched.set(true);
+        true
+    };
+    assert_eq!(init_with_prepared_provider(prepare, || if patched.get() { 4 } else { 2 }), Some(4));
+    assert_eq!(init_with_prepared_provider(|| false, || unreachable!("larp's own path makes 3x and up then")), None);
 }
 
-fn init_with_prepared_provider(prepare: impl FnOnce(), init: impl FnOnce() -> i32) -> i32 {
-    prepare();
-    init()
+fn init_with_prepared_provider(prepare: impl FnOnce() -> bool, init: impl FnOnce() -> i32) -> Option<i32> {
+    prepare().then(init)
 }
 
 const MAX_OTA_DLSSG_PRELOADS: usize = 32;
@@ -554,6 +562,10 @@ pub(crate) fn prepare_ada_provider(search_dirs: &[PathBuf], verify: bool) {
     let _ = PROVIDERS.get_or_init(|| {
         let mut loaded_libs = Vec::new();
         for path in discover_ada_provider_paths(search_dirs, Some(&program_data)) {
+            let is_ota = path
+                .extension()
+                .and_then(|ext| ext.to_str())
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("bin"));
             let loaded = (|| {
                 if verify {
                     verify_signature(&path)?;
@@ -561,11 +573,14 @@ pub(crate) fn prepare_ada_provider(search_dirs: &[PathBuf], verify: bool) {
                 load_library(&path).map_err(|err| err.to_string())
             })();
             match loaded {
-                Ok(library) => loaded_libs.push(library),
+                Ok(library) => {
+                    let version = mfg::loaded_module_version(library.0);
+                    loaded_libs.push((library, is_ota, version));
+                }
                 Err(why) => tracing::warn!(provider = %path.display(), %why, "Streamline: could not preload DLSS-G for Ada unlock"),
             }
         }
-        loaded_libs
+        mfg::retain_newest_ota_providers(loaded_libs)
     });
     mfg::try_unlock_loaded_providers();
 }
@@ -1765,7 +1780,12 @@ pub(crate) fn status() -> Option<String> {
 
 /// What the menu says when DLSS-G took fewer generated frames than asked for.
 fn stepped_down_note() -> &'static str {
-    "This card's DLSS-G refused more through Streamline: MFG Unlocker (launcher.cmd, Setup tab) lets it make 3x and up."
+    match crate::mfg::arch() {
+        crate::mfg::Arch::Ada | crate::mfg::Arch::Blackwell => {
+            "DLSS-G refused more than this. See if the NVIDIA App holds frame generation at a fixed number for this game."
+        }
+        _ => "This card's DLSS-G refused more through Streamline: MFG Unlocker (launcher.cmd, Setup tab) lets it make 3x and up.",
+    }
 }
 
 /// A line for the frame-rate report.
@@ -2324,7 +2344,7 @@ pub(crate) mod tests {
 
     fn stepped_down_note_names_the_fix() {
         let note = super::stepped_down_note();
-        assert!(note.contains("MFG Unlocker") && note.contains("3x"), "{note}");
+        assert!(note.contains("refused") && (note.contains("NVIDIA App") || note.contains("MFG Unlocker")), "{note}");
     }
 
     #[test]

@@ -153,8 +153,10 @@ pub mod value {
     pub const RT_AUTO: u8 = 3;
     pub const FPS_UNLIMITED: u8 = 0;
     pub const FPS_30: u8 = 1;
-    pub const FPS_60: u8 = 2;
-    pub const FPS_120: u8 = 3;
+    pub const FPS_40: u8 = 2;
+    pub const FPS_60: u8 = 3;
+    pub const FPS_120: u8 = 4;
+    pub const FPS_240: u8 = 5;
     pub const HUD_OFF: u8 = 0;
     pub const HUD_COMPACT: u8 = 1;
     pub const HUD_EXPANDED: u8 = 2;
@@ -389,11 +391,11 @@ pub const CATALOG: [SettingSpec; SETTING_COUNT] = [
         advanced: false,
         when: When::Now,
         control: Control::Choice,
-        options: &["Unlimited", "30 FPS", "60 FPS", "120 FPS"],
+        options: &["Unlimited", "30 FPS", "40 FPS", "60 FPS", "120 FPS", "240 FPS"],
         default: 0,
         blurb: [
-            "Caps how many frames the game draws each second.",
-            "A cap keeps motion steady and fans quieter.",
+            "Caps the frames the game itself draws each second.",
+            "Frame generation adds to them: 60 with 2x shows up to 120.",
         ],
     },
     SettingSpec {
@@ -791,7 +793,7 @@ mod tests {
         assert_eq!(s.label(SettingId::Refresh), CUSTOM);
         assert_eq!(s.known(SettingId::Refresh), None);
         assert_eq!(s.stepped(SettingId::Refresh, 1, false), 0);
-        assert_eq!(s.stepped(SettingId::Refresh, -1, false), value::FPS_120);
+        assert_eq!(s.stepped(SettingId::Refresh, -1, false), value::FPS_240);
         let mut edited = s;
         assert!(edited.set(SettingId::Refresh, s.get(SettingId::Refresh)));
         assert_eq!(edited.known(SettingId::Refresh), Some(value::FPS_UNLIMITED));

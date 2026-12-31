@@ -315,20 +315,22 @@ pub(super) fn finish(
     if out.contains_key("LARP_FG_BACKEND") || env.contains_key("LARP_FG_BACKEND") {
         return;
     }
-    let skodar = out
+    let picked = out
         .get("LARP_FRAME_GENERATOR")
         .map(|s| s.trim())
         .filter(|s| !s.is_empty())
         .unwrap_or(&generator)
-        .eq_ignore_ascii_case("skodar");
+        .to_ascii_lowercase();
+    let skodar = picked == "skodar";
     if warp || skodar && requested && streamline(root, out) {
         out.insert("LARP_FG_BACKEND".into(), "native".into());
     } else if !skodar
         && !mfg.verified
         && h.gpu.gpu.as_deref().is_some_and(|name| RTX40.is_match(name))
+        && !(matches!(picked.as_str(), "" | "default" | "auto" | "dlss") && streamline(root, out))
     {
-        // brutalz: on RTX 40 without the MFG Unlocker DLL, Streamline's DLSS-G stops at 2x, while larp's own path
-        // with the built-in Ada unlocker makes 2x to 6x (as launch.ps1 does).
+        // brutalz: RTX 40 took larp's own path up to 0.8.2. It still does for the generators that are not DLSS
+        // (Streamline only makes DLSS frames) and when a Streamline file is missing (as launch.ps1 does).
         out.insert("LARP_FG_BACKEND".into(), "native".into());
     } else if !skodar && o["streamline"] != "off" && !xess {
         out.insert("LARP_FG_BACKEND".into(), "streamline".into());

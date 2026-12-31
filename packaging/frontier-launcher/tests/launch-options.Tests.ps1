@@ -4639,7 +4639,7 @@ try {
         }
     }
 
-    Test-Case 'brutalz: RTX 40 without the MFG Unlocker DLL takes larp''s own frame generation, which makes 3x and up' {
+    Test-Case 'brutalz: RTX 40 takes Streamline with or without the MFG Unlocker DLL (the built-in unlocker makes 3x and up there too)' {
         $fgIni = Join-Path $temp 'brutalz-rtx40-settings.ini'
         [IO.File]::WriteAllLines($fgIni, @('frame_generation = 4x', 'frame_generator = dlss'))
         $options = (Read-TestOptions $bundled).Values
@@ -4649,12 +4649,21 @@ try {
         $none = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
         $clear = { Remove-Item Env:LARP_MFG_UNLOCKER, Env:LARP_MFG_UNLOCKER_DLL, Env:LARP_FRAME_GENERATOR, Env:LARP_FG_BACKEND -ErrorAction SilentlyContinue }
         try {
-            foreach ($gpu in 'NVIDIA GeForce RTX 4090', 'NVIDIA GeForce RTX 4060 Laptop GPU') {
-                & $clear
-                Set-FrameGenerationEnvironment $options $fgIni $binDir $gpu $false $none
-                Assert-Equal 'native' $env:LARP_FG_BACKEND
+            & $clear
+            Set-FrameGenerationEnvironment $options $fgIni $binDir 'NVIDIA GeForce RTX 4090' $false $none
+            Assert-Equal 'native' $env:LARP_FG_BACKEND  # no Streamline files
+            $streamlineDir = Join-Path $binDir 'streamline'
+            $null = New-Item -ItemType Directory -Force -Path $streamlineDir
+            foreach ($file in 'sl.interposer.dll', 'sl.common.dll', 'sl.dlss_g.dll', 'sl.reflex.dll', 'sl.pcl.dll') {
+                [IO.File]::WriteAllText((Join-Path $streamlineDir $file), '')
             }
-            foreach ($gpu in 'NVIDIA GeForce RTX 3080', 'NVIDIA GeForce RTX 5090') {
+            foreach ($other in 'fsr', 'mvfg') {
+                & $clear
+                $env:LARP_FRAME_GENERATOR = $other
+                Set-FrameGenerationEnvironment $options $fgIni $binDir 'NVIDIA GeForce RTX 4090' $false $none
+                Assert-Equal 'native' $env:LARP_FG_BACKEND  # Streamline only makes DLSS frames
+            }
+            foreach ($gpu in 'NVIDIA GeForce RTX 4090', 'NVIDIA GeForce RTX 4060 Laptop GPU', 'NVIDIA GeForce RTX 3080', 'NVIDIA GeForce RTX 5090') {
                 & $clear
                 Set-FrameGenerationEnvironment $options $fgIni $binDir $gpu $false $none
                 Assert-Equal 'streamline' $env:LARP_FG_BACKEND

@@ -2,6 +2,21 @@
 
 Base: larp-more-better v0.6.3 (`af6892c`, engine `e605cbd`), unchanged apart from what is listed here.
 
+## brutalz-0.8.3 (test build, not released)
+
+- Frame generation: the scenery no longer flickers when driving fast on RTX 40. Two causes. larp's own path told DLSS the
+  size of the motion vectors as a fraction of the picture instead of in pixels. And its own pacing showed the generated
+  picture for almost no time with the card at 100%. The first is fixed; for the second, RTX 40 now uses NVIDIA's own path,
+  Streamline, as the other cards did.
+- RTX 40: 2x to 6x through Streamline with nothing to download. The built-in unlocker also opens the second check
+  (`cap_mfg_gate`), which Streamline reads its limit from. (larp-more-better 0.9.1) This takes back the 0.7.5 choice of
+  larp's own path for RTX 40. That path stays for FSR's and larp's own generators, when a Streamline file is missing, when
+  the unlocker does not know the `nvngx_dlssg.dll` in use, and with `LARP_FG_BACKEND=native` in env.ini.
+- F10, Frame Rate Limit: 40 and 240 added, and the text says what it counts: the frames the game itself draws. 60 with 2x
+  shows up to 120. (larp-more-better)
+- F10 no longer says that 3x with a limit of 60 leaves 20 real frames, nor offers to go back to 2x for it: it is 60 real
+  ones. (larp-more-better took it out too)
+
 ## brutalz-0.8.2 (2026-12-31)
 
 Fixes from other ports, read side by side with brutalz (who made each: `CREDITS.md`). Only the shaders concerned are

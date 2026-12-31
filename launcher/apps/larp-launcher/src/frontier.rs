@@ -769,7 +769,7 @@ pub fn scoped_env(
 }
 #[cfg(test)]
 #[test]
-fn brutalz_rtx40_without_mfg_dll_takes_the_native_backend() -> Result<()> {
+fn brutalz_rtx40_takes_streamline_with_or_without_the_mfg_dll() -> Result<()> {
     let l = legacy::load()?;
     let dir = tempfile::tempdir()?;
     let game = Map::from([("frame_generator".into(), "dlss".into()), ("frame_generation".into(), "4x".into())]);
@@ -781,7 +781,21 @@ fn brutalz_rtx40_without_mfg_dll_takes_the_native_backend() -> Result<()> {
         let (out, _) = scoped_env(dir.path(), &l, &l.plan.shipped, &game, &Map::new(), &host(gpu))?;
         Ok(out.get("LARP_FG_BACKEND").cloned())
     };
+    // Without Streamline's files, larp's own path; with them, Streamline: the built-in unlocker
+    // (crates/larp-gpu/src/mfg.rs) opens 3x to 6x in both.
     assert_eq!(backend("NVIDIA GeForce RTX 4090")?.as_deref(), Some("native"));
+    std::fs::create_dir_all(dir.path().join("bin/streamline"))?;
+    for leaf in ["sl.interposer.dll", "sl.common.dll", "sl.dlss_g.dll", "sl.reflex.dll", "sl.pcl.dll"] {
+        std::fs::write(dir.path().join("bin/streamline").join(leaf), [])?;
+    }
+    assert_eq!(backend("NVIDIA GeForce RTX 4090")?.as_deref(), Some("streamline"));
+    // Streamline only makes DLSS frames: FSR's and larp's own generator stay on larp's path.
+    for (key, name) in [("frame_generator", "fsr"), ("frame_generator", "mvfg")] {
+        let mut other = game.clone();
+        other.insert(key.into(), name.into());
+        let (out, _) = scoped_env(dir.path(), &l, &l.plan.shipped, &other, &Map::new(), &host("NVIDIA GeForce RTX 4090"))?;
+        assert_eq!(out.get("LARP_FG_BACKEND").map(String::as_str), Some("native"), "{name}");
+    }
     assert_eq!(backend("NVIDIA GeForce RTX 3080")?.as_deref(), Some("streamline"));
     assert_eq!(backend("NVIDIA GeForce RTX 5060 Ti")?.as_deref(), Some("streamline"));
     std::fs::create_dir_all(dir.path().join("bin/mfg"))?;
