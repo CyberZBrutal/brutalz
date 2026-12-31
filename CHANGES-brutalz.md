@@ -22,12 +22,6 @@ Picture, seen against nine builds of eight other ports in the same places at 4K:
   has the picture's own shape (`LARP_BORDERLESS_STRETCH=1` goes back). On a 4096x2160 screen, 30% more fine detail in
   twelve captures. No difference on a 16:9 screen. (larp-more-better)
 
-Frame generation 2x (DLSS, with V-Sync and frame limits off):
-
-- The layer paces the game's ticks in place of the driver. 4K native, two runs each: 71.0 to 73.0 fps, 1% low 56.5 to
-  61.5, frames 30% over their neighbours 58 to 12 a run, latency 46.5 to 50.1 ms. `LARP_TICK_HOLD=0` turns it off,
-  `=1` has it without frame generation too (more fps, more latency). (Tequila)
-
 Stability:
 
 - Guards for title crashes, missing script lists and frame pools not set up yet; the save's deadline in milliseconds; an
@@ -35,11 +29,17 @@ Stability:
 - The card is kept awake behind menus, and a guard for the parachute. (Tequila)
 - Animated wallpapers no longer draw behind the game in borderless.
 
-Options, off by default: `LARP_REFLEX_MIN_QUEUE=1`, `LARP_TITLE_PRIORITY_MAX` and `LARP_SHORT_SLEEP_HIRES`.
+Options, off by default:
 
-Measured on an RTX 4090 and i9-14900K at 4K native DLSS without frame generation, fast-drive (VIrage), 0.8.1 (three
-runs) / this without the sharper textures (four) / with them (three): 40.5 / 40.4 / 40.3 fps, 1% low 33.4 / 33.1 / 32.9,
-frames 30% over their neighbours 4.7 / 6.2 / 6.0 a run, latency 42.5 / 42.6 / 42.7 ms.
+- `LARP_TICK_HOLD=auto`: with 2x frame generation the layer paces the game's ticks in place of the driver. 4K native, two
+  runs each. Where Streamline spaces the generated frames itself (a 60 Hz screen that is not 16:9 here): 71.0 to 73.0 fps,
+  frames 30% over their neighbours 58 to 12 a run, latency 46.5 to 50.1 ms. Where the driver spaces them (a 144 Hz 16:9
+  screen): 73.3 to 76.7 fps, 5 to 10 a run, latency 45.2 to 49.6 ms. `=1` has it without frame generation too. (Tequila)
+- `LARP_REFLEX_MIN_QUEUE=1`, `LARP_TITLE_PRIORITY_MAX` and `LARP_SHORT_SLEEP_HIRES`.
+
+Measured on an RTX 4090 and i9-14900K at 4K native DLSS without frame generation, fast-drive (VIrage), 0.8.1 / this, five
+runs each: 40.5 / 40.4 fps, 1% low 33.3 / 33.0, frames 30% over their neighbours 4.6 / 6.8 a run (3 to 11 from run to
+run), latency 42.6 / 42.7 ms.
 
 ## brutalz-0.8.1 (2026-12-23)
 

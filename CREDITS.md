@@ -110,7 +110,7 @@ From recompdev/tequila v1.0.0 (GPL-3.0-or-later), its Classic engine, ported by 
 | Fix | From | Where |
 |---|---|---|
 | The card's clocks kept up behind menus and black screens | recompdev/tequila v1.0.0 | `crates/larp-gpu/src/cardawake.rs`, `reflex.rs` |
-| The tick held until the frame before it is ready (here with 2x frame generation) | recompdev/tequila v1.0.0 | `crates/larp-gpu/src/tickhold.rs`, `reflex.rs` |
+| The tick held until the frame before it is ready (off here) | recompdev/tequila v1.0.0 | `crates/larp-gpu/src/tickhold.rs`, `reflex.rs` |
 | A cap for the title's thread priorities (off here) | recompdev/tequila v1.0.0 | `crates/larp-hle/src/modules/placement.rs` |
 | Precise short sleeps while loading (off here) | recompdev/tequila v1.0.0 | `crates/larp-hle/src/modules/waits.rs` |
 | Parachute task without its object | recompdev/tequila v1.0.0 | `crates/larp-loader/src/parachute_guard.rs` |

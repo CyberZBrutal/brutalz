@@ -54,8 +54,8 @@
 //! hold would have held them for longer than a moment, and again when it does
 //! not ([`useful`]), each time for longer ([`PAUSES`]).
 //!
-//! On with 2x frame generation; `LARP_TICK_HOLD=1` has it without generated
-//! frames too, `=0` never ([`enabled`]). Ported from recompdev/tequila
+//! Off unless asked for: `LARP_TICK_HOLD=auto` has it with 2x frame generation,
+//! `=1` without generated frames too ([`enabled`]). Ported from recompdev/tequila
 //! v1.0.0 (GPL-3.0-or-later), without its V-Sync part.
 
 use std::collections::VecDeque;
@@ -716,10 +716,13 @@ fn enabled_by_default(var: &str) -> bool {
 /// When the layer may hold the ticks in place of the driver's sleep.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Holds {
+    /// The default: what it gains depends on who spaces the generated frames.
     Never,
-    /// With one frame generated to each of the title's: 2x at 4K on an RTX 4090
-    /// 71.0 to 73.0 fps, the 1 % low 56.5 to 61.5, a fifth of the stutters, for
-    /// 3.6 ms of latency. Without generated frames the latency is not worth it.
+    /// With one frame generated to each of the title's. 2x at 4K on an RTX 4090,
+    /// Streamline spacing them on the processor: 71.0 to 73.0 fps, the 1 % low
+    /// 56.5 to 61.5, a fifth of the stutters, for 3.6 ms of latency. The driver
+    /// spacing them (flip metering, the picture over the whole screen): 73.3 to
+    /// 76.7 fps, twice the stutters (5 to 10 a run), for 4.4 ms.
     Generated,
     Always,
 }
@@ -728,7 +731,8 @@ fn holds(value: Option<&str>) -> Holds {
     match value.map(|v| v.trim().to_ascii_lowercase()).as_deref() {
         Some("0" | "off" | "false" | "no") => Holds::Never,
         Some("1" | "on" | "true" | "yes") => Holds::Always,
-        _ => Holds::Generated,
+        Some("auto") => Holds::Generated,
+        _ => Holds::Never,
     }
 }
 
@@ -976,8 +980,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn unasked_the_ticks_are_held_with_generated_frames_only() {
-        assert_eq!(holds(None), Holds::Generated);
+    fn the_ticks_are_the_drivers_unless_asked_for() {
+        assert_eq!(holds(None), Holds::Never);
         assert_eq!(holds(Some("auto")), Holds::Generated);
         assert_eq!(holds(Some(" ON ")), Holds::Always);
         assert_eq!(holds(Some("0")), Holds::Never);
