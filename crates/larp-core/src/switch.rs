@@ -15,6 +15,11 @@ pub fn on(name: &str) -> bool {
     value_on(name, std::env::var_os(name).as_deref())
 }
 
+/// Read the switch `name` as [`on`] does, but on when it is unset. An empty value turns it off.
+pub fn on_by_default(name: &str) -> bool {
+    std::env::var_os(name).is_none() || on(name)
+}
+
 /// Read a switch from a value already read, as [`on`] does; `name` is only
 /// for the warning.
 pub(crate) fn value_on(name: &str, value: Option<&OsStr>) -> bool {

@@ -2627,13 +2627,13 @@ mod tests {
 
     #[test]
     fn every_quick_row_shows_whole_with_its_blurb_at_1080p_1440p_and_4k() {
-        // brutalz: fifteen Quick rows (DLSS 5, its resolution, strength, mode and passes); the rows scroll, so the focused one
+        // brutalz: sixteen Quick rows (Ray Reconstruction; DLSS 5, its resolution, strength, mode and passes); the rows scroll, so the focused one
         // shows whole with its blurb.
         for spec in [SPEC, OutputSpec::new(2560, 1440, 1), SPEC_4K] {
             let mut r = Rig::with_spec(Rig::quiet_boot(), spec);
             r.open_settled();
             let rows = r.shell.rows().as_slice().to_vec();
-            assert_eq!(rows.len(), 15);
+            assert_eq!(rows.len(), 16);
             for &focus in &rows {
                 r.focus(focus);
                 r.advance(1.0);

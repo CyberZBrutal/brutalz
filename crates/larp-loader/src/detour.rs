@@ -39,7 +39,7 @@ const JUMP_LEN: usize = JUMP.len() + 8;
 /// instruction of up to fifteen.
 const MAX_DISPLACED: usize = 19;
 /// One detour's room in a page: the relay, the copy and the jump back.
-const SLOT: usize = (JUMP_LEN + MAX_DISPLACED + JUMP_LEN).next_multiple_of(16);
+const SLOT: usize = (JUMP_LEN + MAX_DISPLACED + JUMP_LEN).next_multiple_of(64);
 const PAGE: usize = 0x1000;
 /// How far from a function a page of an earlier detour may lie to serve it
 /// too. A new page lies within 1 GiB (`crate::tls::near`), and a 32-bit
@@ -291,6 +291,24 @@ pub unsafe fn call_site(target: usize, old: &[u8; 5], hook: usize) -> Result<(),
     }
     let to = reach(target, hook)?;
     let mut new = [0xE8u8; 5];
+    new[1..].copy_from_slice(&to.to_le_bytes());
+    // SAFETY: as this function's contract.
+    unsafe { patch(target, old, &new) }
+}
+
+/// [`call_site`] for a direct jump (`E9`), as a function ends in another's
+/// call: `hook` has the signature of the function it named, and returns to that
+/// function's caller.
+///
+/// # Safety
+/// As [`call_site`], of a jump.
+pub unsafe fn jump_site(target: usize, old: &[u8; 5], hook: usize) -> Result<(), DetourError> {
+    // SAFETY: mapped code, by contract.
+    if old[0] != 0xE9 || unsafe { std::slice::from_raw_parts(target as *const u8, 5) } != old {
+        return Err(DetourError::OtherCode(target));
+    }
+    let to = reach(target, hook)?;
+    let mut new = *old;
     new[1..].copy_from_slice(&to.to_le_bytes());
     // SAFETY: as this function's contract.
     unsafe { patch(target, old, &new) }

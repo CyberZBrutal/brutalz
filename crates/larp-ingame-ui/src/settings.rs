@@ -221,8 +221,8 @@ pub const CATALOG: [SettingSpec; SETTING_COUNT] = [
         id: SettingId::RayReconstruction,
         label: "Ray Reconstruction",
         home: Tab::Upscaling,
-        quick: false,
-        advanced: true,
+        quick: true,
+        advanced: false,
         when: When::Reset,
         control: Control::Toggle,
         options: OFF_ON,
@@ -699,14 +699,14 @@ mod tests {
     }
 
     #[test]
-    fn every_tab_has_rows_and_quick_holds_fifteen() {
+    fn every_tab_has_rows_and_quick_holds_sixteen() {
         for tab in Tab::ALL {
             for advanced in [false, true] {
                 let rows = Rows::for_tab(tab, advanced);
-                assert!(!rows.is_empty() && rows.len() <= 15, "{tab:?} {advanced}");
+                assert!(!rows.is_empty() && rows.len() <= 16, "{tab:?} {advanced}");
             }
         }
-        assert_eq!(Rows::for_tab(Tab::Quick, false).len(), 15);
+        assert_eq!(Rows::for_tab(Tab::Quick, false).len(), 16);
     }
 
     #[test]
@@ -722,6 +722,7 @@ mod tests {
             &[
                 SettingId::Upscaler,
                 SettingId::UpscaleQuality,
+                SettingId::RayReconstruction,
                 SettingId::FrameGen,
                 SettingId::Dlss5,
                 SettingId::Dlss5Scale,

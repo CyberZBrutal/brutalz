@@ -288,10 +288,23 @@ pub fn run(
     if std::env::var("LARP_SCRIPT_GUARD").is_ok_and(|v| v.trim() == "0") {
         tracing::info!("script guard off");
     } else if larp_loader::enable_script_guard(&hash, image.base()) {
-        larp_hle::modules::d3d12x::notices_from(larp_loader::guard_notice);
+        larp_hle::modules::d3d12x::notices_from(repairs_notice);
         tracing::info!("script guard on");
     } else {
         tracing::info!("script guard off: not the title image it knows");
+    }
+    if std::env::var("LARP_FAULT_GUARD").is_ok_and(|v| v.trim() == "0") {
+        tracing::info!("fault guard off");
+    } else {
+        let skip = std::env::var("LARP_FAULT_GUARD_SKIP").unwrap_or_default();
+        let (on, unknown) = larp_loader::enable_title_faults(&hash, image.base(), &skip);
+        if !unknown.is_empty() {
+            tracing::warn!("fault guard: LARP_FAULT_GUARD_SKIP names no place {}", unknown.join(", "));
+        }
+        if on {
+            larp_hle::modules::d3d12x::notices_from(repairs_notice);
+        }
+        tracing::info!(on, left_alone = skip, "fault guard: known crashes of the title's own code");
     }
     if std::env::var("LARP_PARACHUTE_GUARD").is_ok_and(|v| v.trim() == "0") {
         tracing::info!("parachute guard off");
@@ -299,14 +312,14 @@ pub fn run(
         let parachute = larp_loader::enable_parachute_guard(&hash, image.base());
         let lists = larp_loader::enable_script_list_guard(&hash, image.base());
         if parachute || lists {
-            larp_hle::modules::d3d12x::notices_from(larp_loader::guard_notice);
+            larp_hle::modules::d3d12x::notices_from(repairs_notice);
         }
         tracing::info!(parachute, lists, "parachute guard");
     }
     if std::env::var("LARP_POOL_GUARD").is_ok_and(|v| v.trim() == "0") {
         tracing::info!("pool guard off");
     } else if larp_loader::enable_pool_guard(&hash, image.base()) {
-        larp_hle::modules::d3d12x::notices_from(larp_loader::guard_notice);
+        larp_hle::modules::d3d12x::notices_from(repairs_notice);
         tracing::info!("pool guard on");
     }
     larp_core::phase::init();
@@ -407,6 +420,24 @@ pub fn run(
     // Null-vtable child entity guard (0xC0000005 read 0x28; LARP_CHILD_GUARD=0 disables).
     // SAFETY: the mapped title image; no title thread runs yet.
     unsafe { larp_hle::crashguard::install(&hash, image.base()) };
+    // Small repairs of the title's own code (one LARP_* switch each).
+    // SAFETY: the mapped title image; no title thread runs yet.
+    unsafe { crate::title_fixes::install(&hash, image.base()) };
+    crate::phone_exposure::install(&hash, image.base());
+    crate::near_detail::install(&hash, image.base());
+    crate::world_light::install(&hash, image.base());
+    larp_hle::modules::d3d12x::notices_from(repairs_notice);
+    crate::script_rate::install(&hash, image.base());
+    crate::light_cache::install(&hash, image.base());
+    crate::glass_under_water::install(&hash, image.base());
+    crate::list_search::install(&hash, image.base());
+    crate::texture_room::install(&hash, image.base());
+    crate::slot_pools::install(&hash, image.base());
+    crate::spare_jobs::install(&hash, image.base());
+    crate::missing_part::install(&hash, image.base());
+    crate::old_page::install(&hash, image.base());
+    crate::lists_of_returns::install(&hash, image.base());
+    crate::early_heap::install(&hash, image.base());
     // 16-bit record-set overflow guard (byte-verified retail build only; LARP_RECSET_GUARD=0 disables).
     {
         let known = larp_game::hooks::hooks(&hash).is_some();
@@ -1077,4 +1108,9 @@ fn quiet_title_watchdog(base: usize, hash: &blake3::Hash) -> Option<QuietTitleWa
             None
         }
     }
+}
+
+/// What the guards and the repairs of the title's code have to say since the last time, one line at a time.
+fn repairs_notice() -> Option<String> {
+    larp_loader::guard_notice().or_else(crate::list_search::notice).or_else(crate::spare_jobs::notice)
 }

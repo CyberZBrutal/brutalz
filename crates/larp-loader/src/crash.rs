@@ -58,6 +58,22 @@ pub fn log_crash(text: &str) {
     append_to_log(&text);
 }
 
+/// Fills `bytes` from `address`, if all of it can be read. No use of the heap.
+pub(crate) fn diagnostic_read(address: usize, bytes: &mut [u8]) -> bool {
+    use windows_sys::Win32::System::Diagnostics::Debug::ReadProcessMemory;
+    use windows_sys::Win32::System::Threading::GetCurrentProcess;
+
+    if address == 0 || address.checked_add(bytes.len()).is_none() {
+        return false;
+    }
+    let mut copied = 0;
+    // SAFETY: the destination is a writable slice. Windows checks the source.
+    let ok = unsafe {
+        ReadProcessMemory(GetCurrentProcess(), address as *const _, bytes.as_mut_ptr().cast(), bytes.len(), &mut copied)
+    };
+    ok != 0 && copied == bytes.len()
+}
+
 fn append_to_log(text: &str) {
     use std::io::Write;
     let Some(file) = LOG.get() else { return };
@@ -371,6 +387,7 @@ unsafe extern "system" fn handler(info: *mut EXCEPTION_POINTERS) -> i32 {
         crate::script_guard::recover(&*pointers.ExceptionRecord, &mut *pointers.ContextRecord)
             || crate::pool_guard::recover(&*pointers.ExceptionRecord, &mut *pointers.ContextRecord)
             || crate::parachute_guard::recover(&*pointers.ExceptionRecord, &mut *pointers.ContextRecord)
+            || crate::title_faults::recover(&*pointers.ExceptionRecord, &mut *pointers.ContextRecord)
     } {
         return -1; // EXCEPTION_CONTINUE_EXECUTION
     }
@@ -633,6 +650,9 @@ unsafe fn report(what: &str, info: *const EXCEPTION_POINTERS, to_file: bool) {
     ));
     for (i, pc) in unwind(*context).into_iter().enumerate() {
         line(format!("  #{i:<2} {}", locate(pc as usize)));
+    }
+    if let Some(text) = crate::title_faults::for_the_report() {
+        line(text);
     }
     // A breakpoint is a title assertion. One of them fires on a pointer
     // read from the thread's static block (the texture-request job's lists
