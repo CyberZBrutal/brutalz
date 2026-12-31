@@ -22428,6 +22428,14 @@ pub fn alt_enter(hwnd: *mut std::ffi::c_void, message: u32, wparam: usize, lpara
         }
         return false;
     }
+    // A window that went borderless behind another program is already the active one of its thread, so
+    // its first way to the front brings no `WM_ACTIVATE`: only the focus and the program's activation.
+    if (message == WM_SETFOCUS || (message == WM_ACTIVATEAPP && wparam != 0))
+        && hwnd as usize == SHOWN_IN.load(Ordering::Acquire)
+    {
+        raise_borderless(HWND(hwnd));
+        return false;
+    }
     // Alt held: bit 29 of the key's flags.
     const ALT: isize = 1 << 29;
     // The key was already down: a repeat.
@@ -22606,6 +22614,27 @@ fn show_backdrop_behind(hwnd: HWND) {
         && !unsafe { IsIconic(hwnd) }.as_bool()
     {
         let _ = unsafe { SetWindowPos(backdrop, Some(hwnd), 0, 0, 0, 0, Z_ORDER_ONLY | SWP_SHOWWINDOW) };
+    }
+}
+
+/// Puts the borderless window over the taskbar if it is in front and not there yet, its backdrop behind it.
+fn raise_borderless(hwnd: HWND) {
+    let place = WINDOWED
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .filter(|w| w.hwnd == hwnd.0 as usize && w.topmost)
+        .map(|w| w.letterboxed);
+    let Some(letterboxed) = place else { return };
+    // SAFETY: the shown window on its own thread; reads and a Z-order update only.
+    unsafe {
+        if GetForegroundWindow() != hwnd || GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST.0 as isize != 0 {
+            return;
+        }
+        let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, Z_ORDER_ONLY);
+    }
+    if letterboxed {
+        show_backdrop_behind(hwnd);
     }
 }
 
