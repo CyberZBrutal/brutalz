@@ -380,6 +380,7 @@ dependencies = [
  "larp-recomp",
  "larp-shader",
  "larp-tracy",
+ "larp-weather",
  "memchr",
  "mimalloc",
  "tracing",
@@ -558,6 +559,16 @@ dependencies = [
  "larp-ui",
  "sha2",
  "windows",
+]
+
+[[package]]
+name = "larp-weather"
+version = "0.1.0"
+dependencies = [
+ "cc",
+ "larp-loader",
+ "tracing",
+ "windows-sys",
 ]
 
 [[package]]

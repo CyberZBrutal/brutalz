@@ -38,6 +38,7 @@ mod poolfull;
 #[cfg(windows)]
 mod precompile;
 mod prompt_switch;
+mod rain;
 mod run;
 mod script_rate;
 mod settings_schema;

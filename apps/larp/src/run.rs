@@ -400,7 +400,14 @@ pub fn run(
     crate::hooks::turn_limit(&hash, image.base());
     crate::letterbox::install(&hash, image.base(), image.info().size_of_image as usize);
     crate::hooks::rain_height_range(&hash, image.base());
-    crate::weather::install(&hash, image.base());
+    let rain = crate::weather::install(&hash, image.base());
+    crate::rain::install(
+        &hash,
+        image.base(),
+        image.info().size_of_image as usize,
+        crate::weather::installed(),
+        rain,
+    );
     // The mouse on the world map (build 1.0.2.1 only), before the title runs.
     // SAFETY: the mapped title image; no title thread runs yet.
     unsafe { larp_hle::mapmouse::install(image.base()) };
@@ -965,7 +972,13 @@ pub(crate) const MENU_VARS: [(&str, &str, fn(&str) -> Option<&'static str>); 14]
     }),
 ];
 
-const SHEET_VARS: [(&str, &str, fn(&str) -> Option<&'static str>); 2] = [
+const SHEET_VARS: [(&str, &str, fn(&str) -> Option<&'static str>); 3] = [
+    ("weather_mode", "LARP_WEATHER", |v| match v {
+        "fix" => Some("fix"),
+        "varied" => Some("varied"),
+        "off" => Some("off"),
+        _ => None,
+    }),
     ("hdr", "LARP_HDR", |v| (v == "1").then_some("1")),
     ("rt_ultra", "LARP_RT_ULTRA", |v| match v {
         "crisp" => Some("crisp"),
@@ -1010,7 +1023,7 @@ pub fn menu_choices(exe: &Path, stream: Option<u64>, card: Option<u64>) -> (Opti
 }
 
 fn menu_sets(key: &str, in_env: bool, bench: bool) -> bool {
-    !in_env && !(bench && matches!(key, "perf_overlay" | "hdr" | "rt_ultra"))
+    !in_env && !(bench && matches!(key, "perf_overlay" | "hdr" | "rt_ultra" | "weather_mode"))
 }
 
 #[cfg(test)]
@@ -1049,7 +1062,7 @@ mod menu_choice_tests {
         assert!(!menu_sets("perf_overlay", false, true), "a saved size never reaches a bench run");
         assert!(!menu_sets("perf_overlay", true, true), "an explicit LARP_PERF_OVERLAY stays as the recipe set it");
         assert!(!menu_sets("perf_overlay", true, false));
-        for key in ["hdr", "rt_ultra"] {
+        for key in ["hdr", "rt_ultra", "weather_mode"] {
             assert!(menu_sets(key, false, false));
             assert!(!menu_sets(key, false, true));
             assert!(!menu_sets(key, true, true));

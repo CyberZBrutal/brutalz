@@ -68,6 +68,7 @@ pub enum SettingId {
     Sharpening,
     TextureDetail,
     MotionBlur,
+    Weather,
     PerfHud,
     Prompts,
     ReduceMotion,
@@ -76,7 +77,7 @@ pub enum SettingId {
     PadChord,
 }
 
-pub const SETTING_COUNT: usize = 26;
+pub const SETTING_COUNT: usize = 27;
 
 impl SettingId {
     pub const ALL: [SettingId; SETTING_COUNT] = [
@@ -100,6 +101,7 @@ impl SettingId {
         SettingId::Sharpening,
         SettingId::TextureDetail,
         SettingId::MotionBlur,
+        SettingId::Weather,
         SettingId::PerfHud,
         SettingId::Prompts,
         SettingId::ReduceMotion,
@@ -158,6 +160,9 @@ pub mod value {
     pub const FPS_60: u8 = 3;
     pub const FPS_120: u8 = 4;
     pub const FPS_240: u8 = 5;
+    pub const WEATHER_STORY: u8 = 0;
+    pub const WEATHER_VARIED: u8 = 1;
+    pub const WEATHER_GAME: u8 = 2;
     pub const HUD_OFF: u8 = 0;
     pub const HUD_COMPACT: u8 = 1;
     pub const HUD_EXPANDED: u8 = 2;
@@ -475,6 +480,22 @@ pub const CATALOG: [SettingSpec; SETTING_COUNT] = [
         blurb: [
             "Smears fast movement the way a camera would.",
             "Turn it off for a crisper picture in motion.",
+        ],
+    },
+    // brutalz: the weather's fixes, or larp-more-better's varied weather (`LARP_WEATHER`).
+    SettingSpec {
+        id: SettingId::Weather,
+        label: "Weather",
+        home: Tab::Display,
+        quick: false,
+        advanced: false,
+        when: When::Start,
+        control: Control::Choice,
+        options: &["Story", "Varied", "Game's own"],
+        default: value::WEATHER_STORY,
+        blurb: [
+            "Story: your chapter's weather, unstuck, and rain that falls.",
+            "Varied: more clouds, rain and storms. Missions keep theirs.",
         ],
     },
     SettingSpec {
@@ -857,5 +878,6 @@ mod tests {
         assert_eq!(When::Start.badge(), "Restart needed");
         assert_eq!(SettingId::StreamlineFg.spec().when, When::Start);
         assert_eq!(SettingId::RtQuality.spec().when, When::Start);
+        assert_eq!(SettingId::Weather.spec().when, When::Start);
     }
 }

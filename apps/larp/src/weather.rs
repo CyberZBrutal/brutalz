@@ -8,9 +8,13 @@
 //! at runtime from the title's own loaded in-memory `SetEntry` / `CycleEntry` /
 //! `DayPattern` tables — no title data tables or asset strings are embedded.
 //!
-//! Opt-in: the fixes are installed only when `LARP_WEATHER_FIX=1` and this
-//! build has a weather hook table (`larp_game::hooks::Hooks::weather`). They
-//! are not installed, and no state of theirs is armed, otherwise.
+//! One weather choice, `LARP_WEATHER=off|fix|varied` ([`choice`]; F10's
+//! *Weather*): `off` is the game's own weather, nothing here or in
+//! `larp_weather` is installed; `fix` is these fixes; `varied` is the built-in
+//! varied weather (`larp_weather`, ported from Beer 0.13.0 as larp-more-better
+//! v0.9.0 has it). Never both: they would undo each other. Unset,
+//! `LARP_WEATHER_FIX` decides as it always did. The fixes also need this
+//! build's weather hook table (`larp_game::hooks::Hooks::weather`).
 
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
@@ -33,6 +37,11 @@ struct At {
 }
 
 static AT: OnceLock<At> = OnceLock::new();
+
+/// Whether the fixes are in, so that their hook of the weather's update runs.
+pub fn installed() -> bool {
+    AT.get().is_some()
+}
 
 fn at() -> &'static At {
     AT.get().expect("weather hooks installed before title runs")
@@ -86,6 +95,8 @@ static PENDING_SEASON_SYNC: AtomicBool = AtomicBool::new(true);
 static EXPLICIT_OVER_CLEAR: AtomicI32 = AtomicI32::new(-1);
 
 struct WatchdogState {
+    /// What [`say_state`] last wrote.
+    said: Option<Said>,
     last_story_rank: i32,
     prev_on_mission: u8,
     prev_active_presets: u32,
@@ -102,6 +113,7 @@ struct WatchdogState {
 impl Default for WatchdogState {
     fn default() -> Self {
         Self {
+            said: None,
             last_story_rank: -2,
             prev_on_mission: 0,
             prev_active_presets: 0,
@@ -1190,6 +1202,8 @@ extern "system" fn hook_update_dynamic() {
     let orig: extern "system" fn() =
         unsafe { std::mem::transmute(ORIG_UPDATE_DYNAMIC.load(Ordering::Acquire)) };
     orig();
+    // SAFETY: this title weather thread and current records, just after its update.
+    unsafe { crate::rain::tick() };
 
     unsafe {
         if !weather_tables_ready(t) {
@@ -1240,6 +1254,24 @@ extern "system" fn hook_update_dynamic() {
                 wd.last_clock_sec_key = sec_key;
                 wd.last_clock_adv_at = Some(now);
             }
+            let (from, to) = crate::rain::blended(t.base);
+            let said = Said {
+                season: (cur_ci, cur_si),
+                story_rank: story_min_rank,
+                held: force_type,
+                frozen: frozen != 0,
+                owned: is_mission_or_preset_active(on_mission, active_presets),
+                from,
+                to,
+            };
+            if wd.said != Some(said) {
+                wd.said = Some(said);
+                let line = state_line(&said, |i| {
+                    format!("{} #{i}", larp_weather::brain::hash_name(crate::rain::type_name(t.base, i)))
+                });
+                tracing::info!("{line}");
+            }
+
             let clock_running = clock_paused == 0
                 && wd
                     .last_clock_adv_at
@@ -1335,7 +1367,7 @@ extern "system" fn hook_update_dynamic() {
 // Installation
 // ---------------------------------------------------------------------------
 
-/// Whether `LARP_WEATHER_FIX` (or `LARP_WEATHER`) enables the seasonal dynamic weather fix.
+/// Whether `LARP_WEATHER_FIX` enables the seasonal dynamic weather fix.
 /// Enabled by default; `0`, `off`, or `false` disables it.
 fn parse_enabled(value: Option<&str>) -> bool {
     match value.map(str::trim) {
@@ -1344,13 +1376,128 @@ fn parse_enabled(value: Option<&str>) -> bool {
     }
 }
 
-fn env_enabled() -> bool {
-    static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| {
-        let legacy = std::env::var("LARP_WEATHER").ok();
-        let fix = std::env::var("LARP_WEATHER_FIX").ok();
-        parse_enabled(fix.as_deref()) && parse_enabled(legacy.as_deref())
-    })
+/// The weather choice (`LARP_WEATHER`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Choice {
+    /// The game's own weather, untouched.
+    Off,
+    /// The dynamic weather and season fixes of this module.
+    Fix,
+    /// The built-in varied weather (`larp_weather`).
+    Varied,
+}
+
+/// The choice `LARP_WEATHER` (`weather`) makes, any case: `off` (or `0`,
+/// `false`, `no`), `fix` or `varied` decide on their own. Unset or empty, and
+/// the older `on` / `1` / `true` / `yes`, leave it to `LARP_WEATHER_FIX`
+/// (`fix`) as before: [`parse_enabled`] picks `fix`, else `off`. Any other
+/// value is read as `on`, with the reason.
+fn choice(weather: Option<&str>, fix: Option<&str>) -> (Choice, Option<String>) {
+    let legacy = || if parse_enabled(fix) { Choice::Fix } else { Choice::Off };
+    let Some(w) = weather.map(str::trim).filter(|w| !w.is_empty()) else {
+        return (legacy(), None);
+    };
+    match w.to_ascii_lowercase().as_str() {
+        "off" | "0" | "false" | "no" => (Choice::Off, None),
+        "fix" => (Choice::Fix, None),
+        "varied" => (Choice::Varied, None),
+        "on" | "1" | "true" | "yes" => (legacy(), None),
+        _ => (legacy(), Some(format!("LARP_WEATHER={w} is not off, fix or varied: read as on"))),
+    }
+}
+
+/// `LARP_WEATHER_VARIANCE`: `low`, `medium`, `high` (unset: the default) or
+/// `extreme`. Anything else is `high`, with the reason.
+fn variance(value: Option<&str>) -> (larp_weather::Variance, Option<String>) {
+    let Some(v) = value.map(str::trim).filter(|v| !v.is_empty()) else {
+        return (larp_weather::Variance::High, None);
+    };
+    match larp_weather::Variance::parse(v) {
+        Some(x) => (x, None),
+        None => (
+            larp_weather::Variance::High,
+            Some(format!("LARP_WEATHER_VARIANCE={v} is not low, medium, high or extreme: high")),
+        ),
+    }
+}
+
+/// Installs what `LARP_WEATHER` asks for in the mapped image at `base`: the
+/// fixes ([`install_fix`]), the varied weather ([`install_varied`]) or
+/// nothing. Call before the title runs. Gives whether the rain fix belongs with
+/// it where `LARP_RAIN_FIX` says nothing: all but the game's own weather.
+pub fn install(blake3_hex: &str, base: usize) -> bool {
+    let env = |k: &str| std::env::var(k).ok();
+    let (chosen, why) = choice(env("LARP_WEATHER").as_deref(), env("LARP_WEATHER_FIX").as_deref());
+    if let Some(why) = why {
+        tracing::warn!("weather: {why}");
+    }
+    match chosen {
+        Choice::Off => tracing::info!("weather: the game's own weather (LARP_WEATHER=off / LARP_WEATHER_FIX=0)"),
+        Choice::Fix => install_fix(blake3_hex, base),
+        Choice::Varied => install_varied(base),
+    }
+    chosen != Choice::Off
+}
+
+/// Starts the built-in varied weather (`larp_weather`) on the image at `base`,
+/// its variance from `LARP_WEATHER_VARIANCE`, everything else its defaults.
+fn install_varied(base: usize) {
+    let env = |k: &str| std::env::var(k).ok();
+    let (variance, why) = variance(env("LARP_WEATHER_VARIANCE").as_deref());
+    if let Some(why) = why {
+        tracing::warn!("weather: {why}");
+    }
+    let settings = larp_weather::Settings {
+        variance,
+        #[cfg(feature = "diagnostics")]
+        dev: larp_weather::Dev::parse(env("LARP_WEATHER_DEV").as_deref(), env("LARP_WEATHER_FORCE").as_deref()),
+        ..larp_weather::Settings::default()
+    };
+    match larp_weather::start(base, settings) {
+        Ok(()) => tracing::info!("weather: varied weather on, variance {}", variance.name()),
+        Err(e) => tracing::warn!("weather: varied weather left off: {}; the game's own weather", e.0),
+    }
+}
+
+/// The weather as the log has it: a line when one of these is another.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Said {
+    season: (u32, u32),
+    story_rank: i32,
+    /// The type a script holds, or -1.
+    held: i32,
+    frozen: bool,
+    owned: bool,
+    from: i32,
+    to: i32,
+}
+
+/// One line for the season, what the story asks for, the lock and the weather
+/// now, with their names: enough to tell from a player's log which of them
+/// keeps the sky as it is.
+fn state_line(s: &Said, name: impl Fn(i32) -> String) -> String {
+    const SEASONS: [&str; 4] = ["winter", "spring", "summer", "autumn"];
+    let season = |ci: u32, si: u32| match SEASONS.get(ci as usize) {
+        Some(name) => format!("{name}, cycle {si}"),
+        None => format!("special set {ci}, cycle {si}"),
+    };
+    // The game's own table of chapters (`larp_game` `story_stages`).
+    let story = match s.story_rank {
+        1..=4 => format!("chapter {} asks for {}", s.story_rank, season(s.story_rank as u32 / 2, s.story_rank as u32 % 2)),
+        6 => format!("chapter 5 asks for {}", season(3, 0)),
+        _ => "no chapter reached".to_owned(),
+    };
+    let lock = match (s.held, s.frozen) {
+        (held, frozen) if held >= 0 => format!("held on {}{}", name(held), if frozen { ", frozen" } else { "" }),
+        (_, true) => "frozen".to_owned(),
+        _ => "free".to_owned(),
+    };
+    let sky = if s.to < 0 || s.to == s.from { name(s.from) } else { format!("{} to {}", name(s.from), name(s.to)) };
+    format!(
+        "weather: {sky}; season {} ({story}); {lock}{}",
+        season(s.season.0, s.season.1),
+        if s.owned { "; a mission or a scene has it" } else { "" },
+    )
 }
 
 /// Atomically places the 1 byte patch + 10 detours; if ANY site fails to patch
@@ -1408,11 +1555,7 @@ unsafe fn restore_code_bytes(target: usize, orig: &[u8]) {
 /// Installs the dynamic weather and season fixes in the mapped image at `base`
 /// if this build has a weather hook table (`larp_game::hooks::Hooks::weather`).
 /// Call before the title runs.
-pub fn install(blake3_hex: &str, base: usize) {
-    if !env_enabled() {
-        tracing::info!("weather: disabled (LARP_WEATHER_FIX=0 / LARP_WEATHER=off)");
-        return;
-    }
+fn install_fix(blake3_hex: &str, base: usize) {
     let Some(w) = larp_game::hooks::hooks(blake3_hex).and_then(|h| h.weather) else {
         tracing::debug!("weather: no hook table for this build");
         return;
@@ -1541,7 +1684,7 @@ mod tests {
         POST_MISSION_GRACE_SEC, POST_SAVE_GRACE_SEC, RuntimeSeasonMap, install_all_atomic,
         overtime_will_complete, parse_enabled, should_fallback_unmapped_handoff,
         should_preserve_overtime_as_persist, should_reset_overrides_run, should_sync_season,
-        watchdog_policy,
+        Choice, Said, choice, state_line, variance, watchdog_policy,
     };
 
     /// Weather fixes default ON when unset; explicit 0/off/false/no disables them.
@@ -1557,6 +1700,65 @@ mod tests {
         assert!(!parse_enabled(Some("off")));
         assert!(!parse_enabled(Some("OFF")));
         assert!(!parse_enabled(Some("false")));
+    }
+
+    /// Unset, `LARP_WEATHER_FIX` decides as before; `off`, `fix` and `varied`
+    /// decide on their own and never name both; the older `on` still defers to
+    /// `LARP_WEATHER_FIX`.
+    #[test]
+    fn one_weather_choice_keeps_the_fix_default() {
+        assert_eq!(choice(None, None), (Choice::Fix, None));
+        assert_eq!(choice(Some(""), None), (Choice::Fix, None));
+        assert_eq!(choice(Some(" "), Some("1")), (Choice::Fix, None));
+        assert_eq!(choice(None, Some("0")), (Choice::Off, None));
+        assert_eq!(choice(None, Some("off")), (Choice::Off, None));
+        assert_eq!(choice(Some("on"), None), (Choice::Fix, None));
+        assert_eq!(choice(Some("ON"), Some("0")), (Choice::Off, None));
+        assert_eq!(choice(Some("1"), Some("1")), (Choice::Fix, None));
+        assert_eq!(choice(Some("off"), None), (Choice::Off, None));
+        assert_eq!(choice(Some("off"), Some("1")), (Choice::Off, None));
+        assert_eq!(choice(Some("0"), None), (Choice::Off, None));
+        assert_eq!(choice(Some("false"), Some("1")), (Choice::Off, None));
+        assert_eq!(choice(Some("no"), None), (Choice::Off, None));
+        assert_eq!(choice(Some("fix"), None), (Choice::Fix, None));
+        assert_eq!(choice(Some("Fix"), Some("0")), (Choice::Fix, None));
+        assert_eq!(choice(Some("varied"), None), (Choice::Varied, None));
+        assert_eq!(choice(Some(" VARIED "), Some("1")), (Choice::Varied, None));
+        assert_eq!(choice(Some("varied"), Some("0")), (Choice::Varied, None));
+        let (c, why) = choice(Some("sunny"), None);
+        assert_eq!(c, Choice::Fix);
+        assert!(why.is_some());
+        let (c, why) = choice(Some("sunny"), Some("0"));
+        assert_eq!(c, Choice::Off);
+        assert!(why.is_some());
+    }
+
+    #[test]
+    fn variance_defaults_to_high() {
+        use larp_weather::Variance;
+        assert_eq!(variance(None), (Variance::High, None));
+        assert_eq!(variance(Some("")), (Variance::High, None));
+        assert_eq!(variance(Some("low")), (Variance::Low, None));
+        assert_eq!(variance(Some("MEDIUM")), (Variance::Medium, None));
+        assert_eq!(variance(Some(" high ")), (Variance::High, None));
+        assert_eq!(variance(Some("extreme")), (Variance::Extreme, None));
+        let (v, why) = variance(Some("wild"));
+        assert_eq!(v, Variance::High);
+        assert!(why.is_some());
+    }
+
+    #[test]
+    fn the_log_line_names_the_season_the_lock_and_the_sky() {
+        let name = |i: i32| format!("t{i}");
+        let s = Said { season: (0, 1), story_rank: 2, held: -1, frozen: false, owned: false, from: 5, to: 7 };
+        assert_eq!(state_line(&s, name), "weather: t5 to t7; season winter, cycle 1 (chapter 2 asks for spring, cycle 0); free");
+        let s = Said { held: 5, frozen: true, owned: true, to: 5, ..s };
+        assert_eq!(
+            state_line(&s, name),
+            "weather: t5; season winter, cycle 1 (chapter 2 asks for spring, cycle 0); held on t5, frozen; a mission or a scene has it"
+        );
+        let s = Said { season: (4, 0), story_rank: 0, held: -1, frozen: true, owned: false, to: -1, ..s };
+        assert_eq!(state_line(&s, name), "weather: t5; season special set 4, cycle 0 (no chapter reached); frozen");
     }
 
     /// If any detour fails mid-install, every previously placed patch/detour

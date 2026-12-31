@@ -18,6 +18,7 @@ const DLSS: &str = "dlss";
 const DLSS_RR: &str = "dlss-rr";
 const UPSCALER: &str = "upscaler";
 const PAD_CHORD: &str = "overlay_pad_chord";
+const WEATHER: &str = "weather_mode";
 
 fn link(id: SettingId) -> Link {
     match id {
@@ -54,6 +55,12 @@ fn link(id: SettingId) -> Link {
             Link::Opt { key: "texture_detail", picks: &["full", "1 level down", "2 levels down"] }
         }
         SettingId::MotionBlur => Link::Opt { key: "motion_blur", picks: &["off", "on"] },
+        SettingId::Weather => Link::Kept {
+            key: WEATHER,
+            var: Some("LARP_WEATHER"),
+            values: &["fix", "varied", "off"],
+            takes: Takes::Start,
+        },
         SettingId::HdrPeak => Link::Opt { key: "hdr_peak_nits", picks: &["400", "600", "800", "1000", "1400"] },
         SettingId::Sharpening => Link::Opt {
             key: "upscaler_sharpening",
@@ -253,9 +260,23 @@ fn shown(s: &State, id: SettingId) -> Option<u8> {
                 let legacy = std::env::var("LARP_PERF_OVERLAY").ok().or_else(|| menu::value(s, "perf_overlay"));
                 return Some(inherited_hud(legacy.as_deref()));
             }
+            // With nothing chosen here the launcher's Weather correction decides
+            // (`apps/larp` `weather::choice`).
+            if id == SettingId::Weather && kept.as_deref().map(str::trim).is_none_or(weather_unsaid) {
+                return Some(unsaid_weather(std::env::var("LARP_WEATHER_FIX").ok().as_deref()));
+            }
             kept_index(key, values, kept.as_deref().map(str::trim).unwrap_or("")).and_then(index)
         }
     }
+}
+
+fn weather_unsaid(kept: &str) -> bool {
+    kept.is_empty() || ["on", "1", "true", "yes"].iter().any(|on| kept.eq_ignore_ascii_case(on))
+}
+
+fn unsaid_weather(fix: Option<&str>) -> u8 {
+    let off = |v: &str| ["0", "off", "false", "no"].iter().any(|o| v.trim().eq_ignore_ascii_case(o));
+    if fix.is_some_and(off) { value::WEATHER_GAME } else { value::WEATHER_STORY }
 }
 
 fn inherited_hud(legacy: Option<&str>) -> u8 {
@@ -295,6 +316,7 @@ fn env_alias<'a>(key: &str, kept: &'a str) -> &'a str {
     match key {
         "fg_backend" if kept.eq_ignore_ascii_case("sl") => "streamline",
         PAD_CHORD if kept == "0" => "",
+        WEATHER if ["0", "false", "no"].iter().any(|o| kept.eq_ignore_ascii_case(o)) => "off",
         _ => kept,
     }
 }

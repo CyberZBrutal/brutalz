@@ -5,7 +5,7 @@ use larp_ingame_ui::settings::value;
 use larp_ingame_ui::{HostError, SettingId, When as Takes};
 
 use super::super::{Opt, State, file, menu, overlay_style_classic, saved_classic};
-use super::{apply, boot_from, fixed, kept_text, persist, upscaler_index};
+use super::{apply, boot_from, fixed, kept_text, unsaid_weather, weather_unsaid, persist, upscaler_index};
 
 fn scratch(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("larp-overlay-host-{}-{name}", std::process::id()));
@@ -469,4 +469,36 @@ fn the_quality_row_leaves_the_rr_mode_alone_without_ray_reconstruction() {
     change(&mut s, SettingId::UpscaleQuality, 2).expect("quality");
     assert_eq!((wanted(&s, "upscaler_mode"), wanted(&s, "rr_mode")), (Some("quality"), Some("balanced")));
     assert_eq!(boot_from(&s).known(SettingId::UpscaleQuality), Some(2));
+}
+
+#[test]
+fn the_weather_row_keeps_what_was_picked_for_the_next_start() {
+    let path = scratch("weather").join("settings.ini");
+    let mut s = fresh(path.clone());
+    let shown = |path: &std::path::Path| boot_from(&fresh(path.to_path_buf())).known(SettingId::Weather);
+    assert_eq!(shown(&path), Some(value::WEATHER_STORY), "nothing picked");
+    for (v, line) in [
+        (value::WEATHER_VARIED, "weather_mode = varied"),
+        (value::WEATHER_GAME, "weather_mode = off"),
+        (value::WEATHER_STORY, "weather_mode = fix"),
+    ] {
+        assert_eq!(change(&mut s, SettingId::Weather, v), Ok(Takes::Start));
+        assert!(kept(&path, "menu_style.ini").lines().any(|l| l.trim() == line), "{line}");
+        assert_eq!(shown(&path), Some(v));
+    }
+    assert_eq!(apply(&mut s, SettingId::Weather, 3), Err(HostError::Rejected));
+}
+
+#[test]
+fn with_no_weather_picked_the_launchers_correction_shows() {
+    assert_eq!(unsaid_weather(None), value::WEATHER_STORY);
+    assert_eq!(unsaid_weather(Some("1")), value::WEATHER_STORY);
+    for off in ["0", " off ", "FALSE", "no"] {
+        assert_eq!(unsaid_weather(Some(off)), value::WEATHER_GAME, "{off}");
+    }
+    for on in ["", "on", "1", "TRUE", "yes"] {
+        assert!(weather_unsaid(on), "{on}");
+    }
+    assert!(!weather_unsaid("varied"));
+    assert_eq!(kept_text("weather_mode", Some(Some("0".to_owned())), None).as_deref(), Some("off"));
 }
