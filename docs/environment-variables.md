@@ -47,10 +47,10 @@ The bundled launchers clear unknown inherited `LARP_*` variables and keep allowl
 | `LARP_FRAME_LIMIT_COUNTS` | `game` | unset (the frames shown) | What the frame rate limit (F10, `frame_rate` in `settings.ini`, `LARP_FRAME_RATE`) counts. Unset: the frames shown, so 120 with 3x frame generation is 40 of the title's own, and the multiplier goes down before the title draws under 30. `game`: only the title's own frames, as up to brutalz-0.8.3. |
 | `LARP_FAULT_GUARD` | `0` | unset (on) | 38 known places where the title's own code crashes are answered and it goes on; `0` leaves them. The log names each the first time. |
 | `LARP_FAULT_GUARD_SKIP` | names, by commas | unset | Places of the fault guard to leave alone, by the names the log gives them. |
-| `LARP_WATER_CLOCK` | `0` | unset (on) | Small water (the shore, pools) goes by the clock, not by the frame. |
+| `LARP_WATER_CLOCK` | `0` | unset (on) | The game's simulation of small water goes by the clock, not by the frame. (The waves seen from the shore have their own clock.) |
 | `LARP_PHOTO_FLASH` | `0` | unset (on) | The phone's photo waits for its white flash to be gone. |
 | `LARP_FIRST_MOVE` | `0` | unset (on) | A thing just made has not moved: its ray-traced sun shadow is whole at once. |
-| `LARP_TREES_STAY` | `0` | unset (on) | At tree quality high and ultra a tree stays until its flat stand-in is there. |
+| `LARP_TREES_STAY` | `0` | unset (on) | At tree quality high and ultra a tree stays until its flat stand-in is there. Shows only with `LARP_TREES_ABOVE_RETAIL=1`. |
 | `LARP_MANY_DOORS` | `0` | unset (on) | More than 255 doors and windows in sight do not stop the picture. |
 | `LARP_NO_MODEL` | `0` | unset (on) | Asked whether "no model" is loaded, the title answers no and does not end. |
 | `LARP_NAMED_ROOM` | `0` | unset (on) | Room for 60,000 things wanted by name, 40,000 in the title. |

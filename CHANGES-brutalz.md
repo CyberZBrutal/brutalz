@@ -10,10 +10,15 @@ it means time, so they show on a PC that draws more than a console's 30. Each ha
 
 Picture:
 
-- Small water, at the shore and in pools, moves at the console's speed. It went by the frame: twice as fast at 60.
-- Photos of the phone no longer have the white flash on them.
-- Ray-traced sun shadows of a thing that has just come into view or changed its detail are whole at once, without dots.
-- At tree quality high and ultra a tree stays until its flat stand-in is there.
+- Photos of the phone no longer have the white flash on them. Seen in the game at some 70 frames a second: the darkest parts of
+  a saved photo went from 51 to 10 (of 255).
+- The game's own simulation of small water goes by the clock and not by the frame: counted at 60 frames a second, it ran 2.0
+  times as fast. The waves one sees from the shore have another clock and look as before (filmed from 2, 16 and 40 metres), so
+  this can only show in waves that somebody makes in the water, which was not seen.
+- A thing that has just come into view or changed its detail no longer counts as having moved across the map, which could leave
+  its ray-traced sun shadow as dots. On the route flown to look for it, the shadows were clean before and after.
+- At tree quality high and ultra a tree stays until its flat stand-in is there. This shows only with `LARP_TREES_ABOVE_RETAIL=1`:
+  without it tree quality is held at the game's own, where no tree vanishes. Ultra looked no better than that.
 - The brightness no longer jumps as the phone comes out and goes away.
 - Small things near the player no longer go for a picture at a time while the camera stands.
 - Changing the upscaler or its quality no longer empties the indirect light, which left dark rooms for a second or two; and
@@ -23,7 +28,8 @@ Picture:
 Crashes and hangs:
 
 - 38 known places where the game's own code reads what is no longer there are answered, and the game goes on
-  (`LARP_FAULT_GUARD=0` turns it off). The log names each the first time.
+  (`LARP_FAULT_GUARD=0` turns it off). The log names each the first time. 22 of them were made to fail in the running game, on
+  foot and at the wheel, and it went on; with the guard off it closed at the first.
 - More than 255 doors and windows in sight, or an empty pool of jobs, no longer stop the picture for good. More room for named
   things and for what a frame gives back.
 - Without a frame rate limit the game's scripts hear 60 frames a second and not 1,000, so waits they count in frames end.
