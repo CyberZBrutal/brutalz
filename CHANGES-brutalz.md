@@ -2,6 +2,23 @@
 
 Base: larp-more-better v0.6.3 (`af6892c`, engine `e605cbd`), unchanged apart from what is listed here.
 
+## brutalz-0.8.6 (draft)
+
+The weather. In this build of the game 36 of the 43 kinds of wet weather have no rain in their data, and some a sunny sky, so
+a rainy day could pass under the sun (Rockstar mended its weather in later versions). The stuck season and the weather locks
+that missions leave behind were mended here already.
+
+- Rain falls when the weather is rain, under clouds, outside missions and scenes (from larp-more-better v0.9.0; `CREDITS.md`).
+  Seen in the game: the same spring shower had a blue sky before and a grey one now, and heavy rain a dark sky, mist and
+  drops. The clouds take some 40 seconds to close. `LARP_RAIN_FIX=0` turns it off.
+- F10, Display & HDR: Weather. Story (as before, now with the rain) is the weather of the chapter reached. Varied is new, from
+  Beer 0.13.0 by way of larp-more-better: about 40% of the time the story's weather, the rest clouds, rain and storms, with a
+  hurricane now and then, and never in story missions. Game's own is the game as it is, faults and all. It takes a restart.
+  Seen in the game: Varied took over the sky of a save in chapter 2. A whole spell of it, a hurricane and a mission were not.
+- The log says the season, the chapter's, who holds the weather and what it is, each time one of them changes.
+
+There is no tornado: none of the game's 168 weathers is one.
+
 ## brutalz-0.8.5 (2026-12-31)
 
 Repairs of the title's own code, from Mandy (who made each: `CREDITS.md`). Most are for what the game counts in frames where

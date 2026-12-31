@@ -115,6 +115,10 @@ The bundled launchers clear unknown inherited `LARP_*` variables and keep allowl
 ### Mods, AMD Workarounds, Performance & Diagnostics
 | Variable | Values | Default | Description |
 |---|---|---|---|
+| `LARP_WEATHER` | `fix`, `varied`, `off` | F10 / `LARP_WEATHER_FIX` | F10's *Weather*: `fix` (Story) is the game's own weather for the chapter reached, no longer stuck; `varied` is the varied weather built in (`crates/larp-weather`), about 40% of the time the game's own and the rest clouds to storms, never in story missions; `off` is the game's weather untouched, without the rain fix too. Unset, `LARP_WEATHER_FIX` picks `fix` or `off`. |
+| `LARP_WEATHER_FIX` | `0`, `1` | `1` | The launcher's *Weather correction*. |
+| `LARP_WEATHER_VARIANCE` | `low`, `medium`, `high`, `extreme` | `high` | How restless the varied weather is. |
+| `LARP_RAIN_FIX` | `0`, `1` | `1` (`0` with `LARP_WEATHER=off`) | Rain that falls when the weather is rain, outside missions and scenes. |
 | `LARP_GAME_DIR` | `<folder>` | unset | The user's dump of the title. An empty value is as unset. |
 | `LARP_CACHE_DIR` | `<folder>` | `%LOCALAPPDATA%\larp-epoch3-frontier\cache-v06\` in bundled launchers | Root for derived data, including translated shaders and pipelines. The bundled launchers fall back to `<install>\cache-v06\`. The bare executable uses `%LOCALAPPDATA%\larp\cache` when unset. |
 | `LARP_DATA_DIR` | `<folder>` | unset (`%LOCALAPPDATA%\larp\data`) | Root for persistent local storage — what titles write and must keep (saves, settings), kept separate from the cache, which may be deleted at any time. An empty value is as unset; the launchers set it next to `larp.exe`. |

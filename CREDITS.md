@@ -125,6 +125,14 @@ Found missing by photographing the same twelve places in each port, 2026-12-30.
 | Windows at night, each with its own room and light instead of one white | Coroq 1.6.0 (`converts_unorm16`), GPL-3.0 | `crates/larp-shader/src/emit/lower/unorm16.rs` |
 | Lamps past about 80 m light the ground, walls and mist again | larp-more-better v0.9.1, the programs found by PandaChanMan; GPL-3.0-or-later | `crates/larp-shader/src/emit/lower/cube_arrays.rs` |
 
+## Weather
+
+| Fix | From | Where |
+|---|---|---|
+| The weather and its season no longer stuck | larp-more-better v0.6.3, a community fix; GPL-3.0-or-later | `apps/larp/src/weather.rs` |
+| Rain that falls when the weather is rain | larp-more-better v0.9.0, a community fix (GPL-3.0-or-later / MIT) | `apps/larp/src/rain.rs` |
+| Varied weather | Beer 0.13.0 by Foxhound, as larp-more-better v0.9.0 has it built in; GPL-3.0-or-later | `crates/larp-weather` |
+
 ## Repairs of the title's code from Mandy
 
 From MandyFR/mandy by OreoFR and its contributors (GPL-3.0-or-later), at `01b160811`, its classic engine. Mandy credits
