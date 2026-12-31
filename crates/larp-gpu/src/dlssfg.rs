@@ -2687,13 +2687,17 @@ struct Evaluation<'a> {
     hudless: Option<&'a ID3D12Resource>,
 }
 
-/// NGX DLSS-G takes screen-normalized motion vectors and render-pixel jitter.
+/// NGX DLSS-G takes the motion vectors' scale to signed pixels and render-pixel jitter; only Streamline's is
+/// normalized to the screen ([`streamline_mvec_scale`]), and its plugin turns it into pixels again for NGX. Given
+/// the normalized one, NGX took every vector for next to none, and what passes by fast blinked between the title's
+/// frames and the generated ones. As larp-more-better 0.9.1 (GPL-3.0-or-later).
 fn ngx_motion_params(
     vectors_scale: [f32; 2],
     vectors_size: [u32; 2],
     jitter: [f32; 2],
 ) -> [(&'static std::ffi::CStr, f32); 4] {
-    let [mvec_x, mvec_y] = streamline_mvec_scale(vectors_scale, vectors_size);
+    let [mvec_x, mvec_y] =
+        [0, 1].map(|i| if vectors_scale[i] == 0.0 { vectors_size[i] as f32 } else { vectors_scale[i] });
     [
         (c"DLSSG.JitterOffsetX", jitter[0]),
         (c"DLSSG.JitterOffsetY", jitter[1]),
@@ -4475,18 +4479,21 @@ mod camera_math_tests {
     use super::{M4, View, mul, ngx_motion_params, perspective_lh, skodar_reset};
 
     #[test]
-    fn ngx_motion_params_normalize_scale_and_keep_pixel_jitter() {
+    fn ngx_motion_params_scale_to_signed_pixels_and_keep_pixel_jitter() {
         let size = [2560, 1440];
         let jitter = [0.25, -0.375];
         assert_eq!(ngx_motion_params([2560.0, 1440.0], size, jitter), [
             (c"DLSSG.JitterOffsetX", 0.25),
             (c"DLSSG.JitterOffsetY", -0.375),
-            (c"DLSSG.MvecScaleX", 1.0),
-            (c"DLSSG.MvecScaleY", 1.0),
+            (c"DLSSG.MvecScaleX", 2560.0),
+            (c"DLSSG.MvecScaleY", 1440.0),
         ]);
         assert_eq!(ngx_motion_params([-1280.0, 720.0], size, jitter).map(|(_, value)| value), [
-            0.25, -0.375, -0.5, 0.5,
+            0.25, -0.375, -1280.0, 720.0,
         ]);
+        // Vectors already in render pixels keep their size; none named: the whole grid's.
+        assert_eq!(ngx_motion_params([1.0, 1.0], size, jitter).map(|(_, value)| value), [0.25, -0.375, 1.0, 1.0]);
+        assert_eq!(ngx_motion_params([0.0, 0.0], size, jitter).map(|(_, value)| value), [0.25, -0.375, 2560.0, 1440.0]);
     }
 
     #[test]
