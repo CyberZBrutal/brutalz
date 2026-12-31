@@ -2,7 +2,7 @@
 
 Base: larp-more-better v0.6.3 (`af6892c`, engine `e605cbd`), unchanged apart from what is listed here.
 
-## brutalz-0.8.4 (draft, not released)
+## brutalz-0.8.4 (2026-12-31)
 
 - F10, Frame Rate Limit now counts the frames on screen, generated ones included, which is the number F10's counter shows:
   120 with 3x is 40 frames drawn by the game. Up to 0.8.3 it counted only the game's own, so a limit of 60 or 120 did
@@ -11,6 +11,8 @@ Base: larp-more-better v0.6.3 (`af6892c`, engine `e605cbd`), unchanged apart fro
   drawn, 60 shown), and 30 or 40 show no generated frames.
 - Whoever had a limit together with frame generation sees fewer frames than before with the same number: for 60 drawn and
   120 shown, pick 120 with 2x. `LARP_FRAME_LIMIT_COUNTS=game` in env.ini goes back to counting the game's own.
+- Seen on an RTX 4090 on a 144 Hz screen at 4K, flying fast over the city: 3x with a limit of 120 reaches the screen 119
+  times a second, one every 7.4 to 9.6 ms; 3x with 60 does 60. HDR with it was not tested.
 
 ## brutalz-0.8.3 (2026-12-31)
 
