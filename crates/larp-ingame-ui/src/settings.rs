@@ -142,6 +142,7 @@ pub mod value {
     pub const OFF: u8 = 0;
     pub const ON: u8 = 1;
     pub const UPSCALER_DLSS: u8 = 0;
+    pub const DLSS5_PRE_SR: u8 = 1;
     pub const FG_OFF: u8 = 0;
     pub const FG_2X: u8 = 1;
     pub const FG_3X: u8 = 2;
@@ -170,6 +171,9 @@ pub mod value {
 
 const OFF_ON: &[&str] = &["Off", "On"];
 pub const CUSTOM: &str = "Custom";
+
+/// DLSS 5 Mode while Pre-SR is picked and cannot run.
+pub const PRE_SR_AS_FINAL: &str = "Pre-SR (as Final)";
 
 pub const CATALOG: [SettingSpec; SETTING_COUNT] = [
     SettingSpec {
@@ -627,7 +631,17 @@ impl Settings {
         if !self.is_known(id) {
             return CUSTOM;
         }
+        if id == SettingId::Dlss5Mode && self.get(id) == value::DLSS5_PRE_SR && !self.pre_sr_can() {
+            return PRE_SR_AS_FINAL;
+        }
         id.spec().options[self.get(id) as usize]
+    }
+
+    /// DLSS 5 goes before the upscaler only where that is DLSS without Ray Reconstruction; elsewhere Pre-SR runs as Final. A
+    /// choice this menu cannot show is not judged.
+    fn pre_sr_can(&self) -> bool {
+        self.known(SettingId::RayReconstruction) != Some(value::ON)
+            && self.known(SettingId::Upscaler).is_none_or(|u| u == value::UPSCALER_DLSS)
     }
 
     pub fn stepped(&self, id: SettingId, delta: i32, wrap: bool) -> u8 {
@@ -800,6 +814,20 @@ mod tests {
         assert_eq!(edited.known(SettingId::Refresh), Some(value::FPS_UNLIMITED));
         assert_eq!(edited.label(SettingId::Refresh), "Unlimited");
         assert_ne!(s, edited);
+    }
+
+    #[test]
+    fn dlss_5_mode_says_when_pre_sr_runs_as_final() {
+        let mode = |s: Settings| s.label(SettingId::Dlss5Mode);
+        let s = Settings::defaults();
+        assert_eq!(mode(s), "Pre-SR (Recommended)");
+        let rr = s.with(SettingId::RayReconstruction, value::ON);
+        assert_eq!(mode(rr), PRE_SR_AS_FINAL);
+        assert_eq!(rr.get(SettingId::Dlss5Mode), value::DLSS5_PRE_SR, "what was picked stays");
+        assert_eq!(mode(s.with(SettingId::Upscaler, 1)), PRE_SR_AS_FINAL);
+        assert_eq!(mode(s.with_unknown(SettingId::Upscaler)), "Pre-SR (Recommended)");
+        assert_eq!(mode(rr.with(SettingId::Dlss5Mode, 0)), "Final");
+        assert_eq!(mode(rr.with(SettingId::Dlss5Mode, 2)), "Pre Post NR Hybrid");
     }
 
     #[test]

@@ -2,7 +2,7 @@
 
 Base: larp-more-better v0.6.3 (`af6892c`, engine `e605cbd`), unchanged apart from what is listed here.
 
-## brutalz-0.8.5 (draft)
+## brutalz-0.8.5 (2026-12-31)
 
 Repairs of the title's own code, from Mandy (who made each: `CREDITS.md`). Most are for what the game counts in frames where
 it means time, so they show on a PC that draws more than a console's 30. Each has a switch
@@ -35,7 +35,10 @@ Crashes and hangs:
 - Without a frame rate limit the game's scripts hear 60 frames a second and not 1,000, so waits they count in frames end.
 
 F10: Ray Reconstruction is on the first page, under Upscale Quality. It was only in Advanced (M), under Upscaling & FG. While
-it is on, DLSS 5 in Pre-SR runs as Final, as F10 says.
+it is on, DLSS 5 in Pre-SR runs as Final, and DLSS 5 Mode says so: "Pre-SR (as Final)".
+
+Speed is that of 0.8.4: eight flights over the city in turns, 50.6 frames a second against 50.7 and 38.2 against 38.5 in the
+slowest 1% (RTX 4090, 4K, DLSS Balanced, DLSS 5, no frame generation).
 
 ## brutalz-0.8.4 (2026-12-31)
 
