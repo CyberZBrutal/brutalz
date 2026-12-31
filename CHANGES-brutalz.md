@@ -2,7 +2,7 @@
 
 Base: larp-more-better v0.6.3 (`af6892c`, engine `e605cbd`), unchanged apart from what is listed here.
 
-## brutalz-0.8.3 (test build, not released)
+## brutalz-0.8.3 (2026-12-31)
 
 - Frame generation: the scenery no longer flickers when driving fast on RTX 40. Two causes. larp's own path told DLSS the
   size of the motion vectors as a fraction of the picture instead of in pixels. And its own pacing showed the generated
@@ -16,6 +16,9 @@ Base: larp-more-better v0.6.3 (`af6892c`, engine `e605cbd`), unchanged apart fro
   shows up to 120. (larp-more-better)
 - F10 no longer says that 3x with a limit of 60 leaves 20 real frames, nor offers to go back to 2x for it: it is 60 real
   ones. (larp-more-better took it out too)
+- Seen on an RTX 4090 on a 144 Hz screen at 4K, a still scene: 2x shows about 103 pictures a second, 3x reaches the
+  screen's 144, 3x with a limit of 40 shows 120 evenly. 5x and 6x without a limit go past the screen and leave pauses of
+  about 21 ms. With frame generation off, speed is the same as 0.8.2. HDR with it was not tested.
 
 ## brutalz-0.8.2 (2026-12-31)
 
