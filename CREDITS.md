@@ -125,6 +125,26 @@ Found missing by photographing the same twelve places in each port, 2026-12-30.
 | Windows at night, each with its own room and light instead of one white | Coroq 1.6.0 (`converts_unorm16`), GPL-3.0 | `crates/larp-shader/src/emit/lower/unorm16.rs` |
 | Lamps past about 80 m light the ground, walls and mist again | larp-more-better v0.9.1, the programs found by PandaChanMan; GPL-3.0-or-later | `crates/larp-shader/src/emit/lower/cube_arrays.rs` |
 
+## Repairs of the title's code from Mandy
+
+From MandyFR/mandy by OreoFR and its contributors (GPL-3.0-or-later), at `01b160811`, its classic engine. Mandy credits
+underlight3d, KittenSX, Darner, LarpSandwich, Tequila, PengVIn, larpcity, WingVIn, clancy-larp and Xiaohu for places and
+ideas among them. Each is written only where the title's code is the one expected, and has a switch
+(`docs/environment-variables.md`).
+
+| Fix | From | Where |
+|---|---|---|
+| 38 places where the title's own code crashes, answered | Mandy `01b160811` (`title_faults.rs`) | `crates/larp-loader/src/title_faults.rs` |
+| Small water at the console's speed at any frame rate | Xiaohu 4.2.0 (larpxiaohu `2cd9da2`) by way of Mandy `01b160811` | `apps/larp/src/title_fixes.rs` |
+| Phone photos without the flash on them; sun shadows of things just made; trees that stay until their stand-in; more than 255 doors in sight; "no model"; room for named things | Mandy `01b160811` | `apps/larp/src/title_fixes.rs` |
+| Exposure eases as the phone comes out | Mandy `01b160811` | `apps/larp/src/phone_exposure.rs` |
+| Small things near the player hold still | Mandy `01b160811` | `apps/larp/src/near_detail.rs` |
+| Indirect light kept through a change of DLSS mode | Mandy `01b160811` | `apps/larp/src/world_light.rs` |
+| Light cache cleared after a change of settings | Mandy `01b160811` | `apps/larp/src/light_cache.rs` |
+| Glass seen from under water | Mandy `01b160811` | `apps/larp/src/glass_under_water.rs` |
+| The frame rate scripts are told | Mandy `01b160811` | `apps/larp/src/script_rate.rs` |
+| Pools and searches that hang or end the title | Mandy `01b160811` | `apps/larp/src/` `slot_pools.rs`, `spare_jobs.rs`, `list_search.rs`, `lists_of_returns.rs`, `early_heap.rs`, `missing_part.rs`, `old_page.rs` |
+
 ## Third-party notices
 
 See [`LICENSE`](LICENSE) for the `GPL-3.0-or-later` license text and [`packaging/frontier-launcher/THIRD-PARTY.txt`](packaging/frontier-launcher/THIRD-PARTY.txt) for unmodified redistributable runtime libraries, statically linked open-source libraries (`libdeflate` 1.27 under `MIT`, `libopus` 1.5.2 under `BSD-3-Clause`) and `RenoDX` (`MIT`, Carlos Lopez / `clshortfuse` and contributors).

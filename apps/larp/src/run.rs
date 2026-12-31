@@ -431,7 +431,6 @@ pub fn run(
     crate::light_cache::install(&hash, image.base());
     crate::glass_under_water::install(&hash, image.base());
     crate::list_search::install(&hash, image.base());
-    crate::texture_room::install(&hash, image.base());
     crate::slot_pools::install(&hash, image.base());
     crate::spare_jobs::install(&hash, image.base());
     crate::missing_part::install(&hash, image.base());

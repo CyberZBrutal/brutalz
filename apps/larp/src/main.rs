@@ -45,7 +45,6 @@ mod shader;
 mod slot_pools;
 mod spare_jobs;
 mod subrender;
-mod texture_room;
 mod thread_policy;
 mod title_fixes;
 mod title_opt;

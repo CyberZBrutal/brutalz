@@ -2,6 +2,35 @@
 
 Base: larp-more-better v0.6.3 (`af6892c`, engine `e605cbd`), unchanged apart from what is listed here.
 
+## brutalz-0.8.5 (draft)
+
+Repairs of the title's own code, from Mandy (who made each: `CREDITS.md`). Most are for what the game counts in frames where
+it means time, so they show on a PC that draws more than a console's 30. Each has a switch
+(`docs/environment-variables.md`), and nothing is written where the game's code is not the one expected.
+
+Picture:
+
+- Small water, at the shore and in pools, moves at the console's speed. It went by the frame: twice as fast at 60.
+- Photos of the phone no longer have the white flash on them.
+- Ray-traced sun shadows of a thing that has just come into view or changed its detail are whole at once, without dots.
+- At tree quality high and ultra a tree stays until its flat stand-in is there.
+- The brightness no longer jumps as the phone comes out and goes away.
+- Small things near the player no longer go for a picture at a time while the camera stands.
+- Changing the upscaler or its quality no longer empties the indirect light, which left dark rooms for a second or two; and
+  the light cache is cleared after a change of the graphics settings, as the game means to.
+- Glass seen from under water shows what is behind it.
+
+Crashes and hangs:
+
+- 38 known places where the game's own code reads what is no longer there are answered, and the game goes on
+  (`LARP_FAULT_GUARD=0` turns it off). The log names each the first time.
+- More than 255 doors and windows in sight, or an empty pool of jobs, no longer stop the picture for good. More room for named
+  things and for what a frame gives back.
+- Without a frame rate limit the game's scripts hear 60 frames a second and not 1,000, so waits they count in frames end.
+
+F10: Ray Reconstruction is on the first page, under Upscale Quality. It was only in Advanced (M), under Upscaling & FG. While
+it is on, DLSS 5 in Pre-SR runs as Final, as F10 says.
+
 ## brutalz-0.8.4 (2026-12-31)
 
 - F10, Frame Rate Limit now counts the frames on screen, generated ones included, which is the number F10's counter shows:

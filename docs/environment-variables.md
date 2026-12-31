@@ -45,6 +45,28 @@ The bundled launchers clear unknown inherited `LARP_*` variables and keep allowl
 | `LARP_DISPLAY_MODE` | `windowed`, `borderless` (`fullscreen`/`exclusive`/`borderless-fullscreen` also accepted, all as borderless) | `windowed` | Enters borderless — a frameless window covering its monitor — at startup. `fullscreen` is not a separate exclusive mode: it posts the same borderless switch as `borderless`. |
 | `LARP_FRAME_RATE` | `30`, `40`, `60`, or `<1..1000>` | unset (title's own) | Frame-rate cap the title aims for (the frame interval it asks for and the least step of its game clock). Generated frames count (see `LARP_FRAME_LIMIT_COUNTS`). Wins over `settings.ini`. |
 | `LARP_FRAME_LIMIT_COUNTS` | `game` | unset (the frames shown) | What the frame rate limit (F10, `frame_rate` in `settings.ini`, `LARP_FRAME_RATE`) counts. Unset: the frames shown, so 120 with 3x frame generation is 40 of the title's own, and the multiplier goes down before the title draws under 30. `game`: only the title's own frames, as up to brutalz-0.8.3. |
+| `LARP_FAULT_GUARD` | `0` | unset (on) | 38 known places where the title's own code crashes are answered and it goes on; `0` leaves them. The log names each the first time. |
+| `LARP_FAULT_GUARD_SKIP` | names, by commas | unset | Places of the fault guard to leave alone, by the names the log gives them. |
+| `LARP_WATER_CLOCK` | `0` | unset (on) | Small water (the shore, pools) goes by the clock, not by the frame. |
+| `LARP_PHOTO_FLASH` | `0` | unset (on) | The phone's photo waits for its white flash to be gone. |
+| `LARP_FIRST_MOVE` | `0` | unset (on) | A thing just made has not moved: its ray-traced sun shadow is whole at once. |
+| `LARP_TREES_STAY` | `0` | unset (on) | At tree quality high and ultra a tree stays until its flat stand-in is there. |
+| `LARP_MANY_DOORS` | `0` | unset (on) | More than 255 doors and windows in sight do not stop the picture. |
+| `LARP_NO_MODEL` | `0` | unset (on) | Asked whether "no model" is loaded, the title answers no and does not end. |
+| `LARP_NAMED_ROOM` | `0` | unset (on) | Room for 60,000 things wanted by name, 40,000 in the title. |
+| `LARP_PHONE_EXPOSURE` | `0` | unset (on) | The scene's exposure eases as the phone comes out and goes away. |
+| `LARP_STEADY_NEAR_DETAIL` | `0` | unset (on) | Small things near the player do not go for a picture while the camera stands. |
+| `LARP_KEEP_WORLD_LIGHT` | `0` | unset (on) | The world's indirect light stays through a change of upscaler or its quality. |
+| `LARP_LIGHT_CACHE_CLEAR` | `0` | unset (on) | The light cache is cleared after a change of the graphics settings. |
+| `LARP_GLASS_UNDER_WATER` | `0` | unset (on) | Glass seen from under water shows what is behind it. |
+| `LARP_SCRIPT_RATE` | `0` | unset (on) | Without a frame rate limit the scripts hear 60 and not 1,000 frames a second. |
+| `LARP_SLOT_POOLS` | `0` | unset (on) | The title's pools of 40 events and 16 locks give each slot once. |
+| `LARP_SPARE_JOBS` | `0` | unset (on) | More jobs when the title's pool of them is empty. |
+| `LARP_LIST_SEARCH` | `0` | unset (on) | A search for what a frame no longer draws comes to an end. Only with `LARP_VIEW_FINISH_GUARD=0`, which looks after the same one. |
+| `LARP_LISTS_OF_RETURNS` | `0` | unset (on) | Room for 262,144 returns a frame, 40,000 in the title. |
+| `LARP_EARLY_HEAP` | `0` | unset (on) | Memory asked for before the frame's heaps are laid out is waited for. |
+| `LARP_MISSING_PART` | `0` | unset (on) | A deadly hit on somebody without the part that remembers it is left out. |
+| `LARP_OLD_PAGE` | `0` | unset (on) | A menu page that moved to another screen forgets its last animation. |
 | `LARP_NO_TEARING` | `1`, `on`, `true` | unset (off) | Disables `DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING` and `DXGI_PRESENT_ALLOW_TEARING` even when the OS/driver supports them. Use when focused borderless/direct-flip presentation shows a tear band; leave unset when relying on VRR. Does not change the frame-rate cap. |
 | `LARP_DARK_TITLE` | `auto`, `1`, `0` | `auto` | Applies Windows 10/11 dark title bar (`auto` follows system theme). |
 | `LARP_SKIP_INTRO` | `0`, `1` | `0` | Skips the intro movie at start (the 3840x2160, 450-frame first movie), straight to the menu. No later movie is skipped. |

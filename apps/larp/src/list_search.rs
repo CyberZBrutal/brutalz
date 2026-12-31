@@ -88,6 +88,10 @@ pub fn install(blake3_hex: &str, base: usize) {
         tracing::info!("list search: off (LARP_LIST_SEARCH)");
         return;
     }
+    // brutalz: `heap_events::view_guard`, on by default, looks each thing up before this search does.
+    if !std::env::var("LARP_VIEW_FINISH_GUARD").is_ok_and(|v| matches!(v.trim(), "0" | "off")) {
+        return;
+    }
     let Some(table) = crate::title_places::list_search(blake3_hex) else {
         return;
     };

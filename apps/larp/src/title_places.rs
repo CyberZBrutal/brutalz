@@ -264,21 +264,6 @@ impl ListSearch {
     }
 }
 
-/// The pool of what the title's streaming knows of each texture, made once, of a fixed count (`apps/larp`
-/// `texture_room.rs`). The title stops itself where a take finds it empty (`+0x3E425DA`).
-#[derive(Debug, Clone, Copy)]
-pub struct TexturePool {
-    /// The one call of what makes it: `(pool, count, bytes of a record)`.
-    pub made: CallSite,
-    /// The records the title asks for, and the most there can be: an index is 16 bits, the highest few are marks, and the
-    /// table made after it from the same count is `table_more` longer.
-    pub stock: u32,
-    pub most: u32,
-    pub table_more: u32,
-    /// Where that table's length is worked out: `table_more`, then the pool's own count added to it.
-    pub table_made: usize,
-}
-
 /// One of the title's two small pools of slots (`apps/larp` `slot_pools.rs`): a 64-bit word with a bit for each free
 /// slot, and the slots.
 #[derive(Debug, Clone, Copy)]
@@ -393,18 +378,6 @@ const LIST_SEARCH: ListSearch = ListSearch {
 
 pub fn list_search(blake3_hex: &str) -> Option<ListSearch> {
     blake3_hex.eq_ignore_ascii_case(BUILD).then_some(LIST_SEARCH)
-}
-
-const TEXTURE_POOL: TexturePool = TexturePool {
-    made: CallSite { rva: 0x5DC_1061, target: 0x5B5_5A90 },
-    stock: 40_000,
-    most: 60_000,
-    table_more: 4_096,
-    table_made: 0x1D4_B850,
-};
-
-pub fn texture_pool(blake3_hex: &str) -> Option<TexturePool> {
-    blake3_hex.eq_ignore_ascii_case(BUILD).then_some(TEXTURE_POOL)
 }
 
 /// The two of the build in [`hooks`] (a constant: a replacement has no other way to know which pool it stands for): the
