@@ -2,7 +2,7 @@
 
 Base: larp-more-better v0.6.3 (`af6892c`, engine `e605cbd`), unchanged apart from what is listed here.
 
-## brutalz-0.8.6 (draft)
+## brutalz-0.8.6-teste2 (2027-01-01, test build)
 
 The weather. In this build of the game 36 of the 43 kinds of wet weather have no rain in their data, and some a sunny sky, so
 a rainy day could pass under the sun (Rockstar mended its weather in later versions). The stuck season and the weather locks
@@ -11,6 +11,12 @@ that missions leave behind were mended here already.
 - Rain falls when the weather is rain, under clouds, outside missions and scenes (from larp-more-better v0.9.0; `CREDITS.md`).
   Seen in the game: the same spring shower had a blue sky before and a grey one now, and heavy rain a dark sky, mist and
   drops. The clouds take some 40 seconds to close. `LARP_RAIN_FIX=0` turns it off.
+- It rains as hard as the game's own note on each weather says: a middling shower 0.4 where it was 0.2, rain 1.0 where it was
+  0.6. It comes in later and ends sooner than the clouds do (both from Tequila v1.1.0; the second passed its tests and was not
+  seen). Tequila's sky for it is off: it turned a shower's dark clouds white. `LARP_RAIN_SKY=1` turns it on.
+- The lamps of parks and paths light the ground from afar too, out to 850 m (crsN's Nightlight Fix, by way of Tequila v1.1.0).
+  Before, each stood on a dark spot until one came near. Streets and avenues looked the same in the photos. On a night flight
+  over dense streets, three times each way, it cost nothing: 53.7 fps with and without. `LARP_STREET_LAMPS=0` turns it off.
 - F10, Display & HDR: Weather. Story (as before, now with the rain) is the weather of the chapter reached. Varied is new, from
   Beer 0.13.0 by way of larp-more-better: about 40% of the time the story's weather, the rest clouds, rain and storms, with a
   hurricane now and then, and never in story missions. Game's own is the game as it is, faults and all. It takes a restart.
@@ -18,6 +24,9 @@ that missions leave behind were mended here already.
 - The log says the season, the chapter's, who holds the weather and what it is, each time one of them changes.
 
 There is no tornado: none of the game's 168 weathers is one.
+
+Speed: the build before this one, teste1, drew 47.5 frames a second where 0.8.5 drew 47.8, over seven flights each, with the
+slowest 1% alike (38.4). This one was not flown against 0.8.5 in turns, and no build was measured while it rains.
 
 ## brutalz-0.8.5 (2026-12-31)
 

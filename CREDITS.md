@@ -131,6 +131,8 @@ Found missing by photographing the same twelve places in each port, 2026-12-30.
 |---|---|---|
 | The weather and its season no longer stuck | larp-more-better v0.6.3, a community fix; GPL-3.0-or-later | `apps/larp/src/weather.rs` |
 | Rain that falls when the weather is rain | larp-more-better v0.9.0, a community fix (GPL-3.0-or-later / MIT) | `apps/larp/src/rain.rs` |
+| How hard it rains, and the dry edges of a shower | recompdev/tequila v1.1.0; GPL-3.0-or-later | `apps/larp/src/rain.rs` |
+| Lamps of parks and paths that light the ground from afar | crsN's Nightlight Fix, by way of LarpSandwich Native and recompdev/tequila v1.1.0; GPL-3.0-or-later | `apps/larp/src/street_lamps.rs` |
 | Varied weather | Beer 0.13.0 by Foxhound, as larp-more-better v0.9.0 has it built in; GPL-3.0-or-later | `crates/larp-weather` |
 
 ## Repairs of the title's code from Mandy

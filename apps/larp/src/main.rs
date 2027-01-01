@@ -45,6 +45,7 @@ mod settings_schema;
 mod shader;
 mod slot_pools;
 mod spare_jobs;
+mod street_lamps;
 mod subrender;
 mod thread_policy;
 mod title_fixes;

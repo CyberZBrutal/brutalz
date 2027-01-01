@@ -1,7 +1,9 @@
 //! Restore missing free-roam rain on build 1.0.2.1.
 //!
 //! Community free-roam rain fix (GPL-3.0-or-later / MIT), rebased onto this
-//! tree's build table; from larp-more-better v0.9.0 (GPL-3.0-or-later).
+//! tree's build table; from larp-more-better v0.9.0 (GPL-3.0-or-later). The
+//! dry edge of a shower, the strength each type names and the sky that goes with
+//! the rain (off here) are from Tequila v1.1.0 (`rain.rs`, GPL-3.0-or-later).
 //!
 //! Only the two records being blended can affect this update. Re-read both
 //! after every dynamic update, including the first one after a save load.
@@ -27,6 +29,8 @@ const RAIN_FX_OVERRIDE: usize = 0x09E6_FFD0;
 
 /// A weather type's record.
 const TYPE_STRIDE: usize = 0x38;
+/// The type's `ModAtmosphere` timecycle modifier hash (0 when it has none).
+const TYPE_ATMOSPHERE: usize = 0x04;
 const TYPE_PRESET: usize = 0x28;
 const TYPE_KIND: usize = 0x30;
 const PRESET_RAIN: usize = 0x18;
@@ -54,6 +58,64 @@ fn rainy_base(kind: u32) -> Option<usize> {
     })
 }
 
+/// A `ModPrecipitation` modifier's family (`w_mod_precip_<strength>_<family>`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Precip {
+    None,
+    Drizzle,
+    Rain,
+    HeavyRain,
+}
+
+/// `ModPrecipitation` tags by name hash (`joaat("w_mod_precip_<n>_<family>")`):
+/// family and the rain strength the tag names.
+const PRECIPITATION_TAGS: [(u32, Precip, f32); 16] = [
+    (0x03AB_85B6, Precip::None, 0.0), // w_mod_precip_0
+    (0xCCF4_59BC, Precip::Drizzle, 0.2),
+    (0x342D_C4B6, Precip::Drizzle, 0.4),
+    (0x2C20_7B4E, Precip::Drizzle, 0.6),
+    (0xCE5F_F86F, Precip::Drizzle, 0.8),
+    (0x2ADD_2736, Precip::Drizzle, 1.0),
+    (0x2F81_3006, Precip::Rain, 0.2),
+    (0xDAB7_C79C, Precip::Rain, 0.4),
+    (0x7534_96AE, Precip::Rain, 0.6),
+    (0x341E_67D4, Precip::Rain, 0.8),
+    (0x2045_4440, Precip::Rain, 1.0),
+    (0xF959_E7D1, Precip::HeavyRain, 0.2),
+    (0xE45B_8E26, Precip::HeavyRain, 0.4),
+    (0xF10E_1333, Precip::HeavyRain, 0.6),
+    (0x2574_1297, Precip::HeavyRain, 0.8),
+    (0x60CE_51BB, Precip::HeavyRain, 1.0),
+];
+
+/// The family and rain strength a `ModPrecipitation` tag names, if it is one.
+fn precipitation(tag: u32) -> Option<(Precip, f32)> {
+    PRECIPITATION_TAGS
+        .iter()
+        .find(|&&(hash, ..)| hash == tag)
+        .map(|&(_, family, strength)| (family, strength))
+}
+
+/// The rainy base type for a wet kind, using the type's `ModPrecipitation` tag
+/// for showers so the visible rain matches the rain-audio modifier: rain at
+/// 60% or more -> RAIN, 40% rain -> DRIZZLE, heavy rain below 60% -> RAIN and
+/// from 60% -> THUNDERSTORM (lightning only where the tag asks for real force).
+/// Only with [`sky_synced`]: that data brings its own sky. A shower stays one
+/// otherwise, and the tag only says how hard it rains.
+fn rainy_base_for(kind: u32, tag: Option<u32>) -> Option<usize> {
+    let base = rainy_base(kind)?;
+    if base != 12 || !sky_synced() {
+        return Some(base);
+    }
+    Some(match tag.and_then(precipitation) {
+        Some((Precip::HeavyRain, s)) if s >= 0.6 => 10,
+        Some((Precip::HeavyRain, _)) => 8,
+        Some((Precip::Rain, s)) if s >= 0.6 => 8,
+        Some((Precip::Rain, s)) if s >= 0.4 => 7,
+        _ => base,
+    })
+}
+
 fn sanitize_interp(interp: f32) -> f32 {
     if interp.is_finite() {
         interp.clamp(0.0, 1.0)
@@ -62,9 +124,55 @@ fn sanitize_interp(interp: f32) -> f32 {
     }
 }
 
+/// Whether the sky goes by the tag of the rain, as in Tequila: a shower borrows
+/// the data of drizzle, rain or a storm, and a wet type loses its own
+/// `ModAtmosphere`. Off: in four of four photos `am_shower_sp` had a white sky
+/// with sun so (the first of the two alone does it), where a shower's own data
+/// has dark clouds. On with `LARP_RAIN_SKY=1`.
+#[cfg(not(test))]
+fn sky_synced() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| std::env::var("LARP_RAIN_SKY").is_ok_and(|v| v.trim() == "1"))
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The tests of the sky's swap have it on; each test has a thread of its own.
+    static SKY: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
+}
+
+#[cfg(test)]
+fn sky_synced() -> bool {
+    SKY.with(std::cell::Cell::get)
+}
+
+/// Between a dry and a wet type, no rain falls until this share of the blend is
+/// the wet one's. The clouds are blended too: rain from the first step on fell
+/// from a clear sky, and at the end it went on under one.
+///
+/// The number is a careful guess. In a log of a clear -> shower -> clear hour a
+/// blend took about 150 s, so rain starts and ends some 45 s nearer the shower.
+/// When the clouds are seen to come was not measured.
+const DRY_SHARE: f32 = 0.3;
+
+/// How much of a wet type's rain falls when `wet` of a blend with a dry type is
+/// its own: none up to [`DRY_SHARE`], all of it at the end, level at both ends.
+/// It goes by the blend alone, so a blend that turns back or that Rain Fix is
+/// switched on in has the same rain at the same place.
+fn dry_edge(wet: f32) -> f32 {
+    let x = ((wet - DRY_SHARE) / (1.0 - DRY_SHARE)).clamp(0.0, 1.0);
+    x * x * (3.0 - 2.0 * x)
+}
+
+/// Rain between two types: in step with the blend if both are wet, later in and
+/// earlier out if one is dry ([`dry_edge`]).
 fn blend_rain(prev: f32, next_idx: i32, next: f32, interp: f32) -> f32 {
     if next_idx < 0 {
         prev
+    } else if prev <= 0.0 {
+        next * dry_edge(interp)
+    } else if next <= 0.0 {
+        prev * dry_edge(1.0 - interp)
     } else {
         prev * (1.0 - interp) + next * interp
     }
@@ -269,6 +377,12 @@ struct Patch {
     kind: u32,
     original: usize,
     replacement: usize,
+    /// The type's own `ModAtmosphere` modifier hash before we patched it.
+    original_atmosphere: u32,
+    /// The rainy base type's `ModAtmosphere` hash (0: no override).
+    replacement_atmosphere: u32,
+    /// The type's `ModPrecipitation` modifier hash, if it names one.
+    precipitation: u32,
 }
 
 impl Types {
@@ -320,6 +434,26 @@ impl Types {
         Some(self.slot(index)?.load(Ordering::Relaxed))
     }
 
+    fn atmosphere_slot(&self, index: usize) -> Option<&AtomicU32> {
+        let record = self.record(index)?;
+        // SAFETY: checked, aligned record field within the current table.
+        Some(unsafe { AtomicU32::from_ptr((record + TYPE_ATMOSPHERE) as *mut u32) })
+    }
+
+    fn atmosphere(&self, index: usize) -> Option<u32> {
+        Some(self.atmosphere_slot(index)?.load(Ordering::Relaxed))
+    }
+
+    fn precipitation_tag(&self, index: usize) -> Option<u32> {
+        let record = self.record(index)?;
+        // The eight Mod* axes sit in the type record after its name hash; the
+        // first is `ModAtmosphere`, which this hook may rewrite, so skip it.
+        (1..8)
+            // SAFETY: checked, aligned record fields within the current table.
+            .map(|i| unsafe { word(record + TYPE_ATMOSPHERE + i * 4) })
+            .find(|&v| precipitation(v).is_some())
+    }
+
     // Compute both changes before writing either. If the weather table is
     // partially constructed, retry on the next tick without a partial patch.
     fn sample(
@@ -331,25 +465,54 @@ impl Types {
         let current = self.preset(index)?;
         let kind = self.kind(index, cache)?;
         let rain = preset_rain_with(current, cache)?;
-        let Some(base) = rainy_base(kind) else {
+        let tag = self.precipitation_tag(index);
+        let Some(base) = rainy_base_for(kind, tag) else {
             return Some((rain, None));
         };
-        let ours = old
-            .iter()
-            .flatten()
-            .find(|p| p.index == index && p.kind == kind && p.replacement == current);
-        if rain > 0.0 && ours.is_none() {
-            return Some((rain, None));
-        }
+        // The game can restore just the preset mid-blend. Keep the original
+        // atmosphere while our rainy one is still in the record.
+        let ours = old.iter().flatten().find(|p| {
+            p.index == index
+                && p.kind == kind
+                && (p.replacement == current
+                    || (p.original == current
+                        && self.atmosphere(index) == Some(p.replacement_atmosphere)))
+        });
         let original = ours.map_or(current, |p| p.original);
-        let replacement = self.preset(base)?;
-        let amount = if replacement == current {
+        let original_rain = if original == current {
             rain
         } else {
-            preset_rain_with(replacement, cache)?
+            preset_rain_with(original, cache)?
         };
-        if amount <= 0.0 || (ours.is_some() && preset_rain_with(original, cache)? > 0.0) {
+        // When the type's own data rains, keep it (the patch then only syncs
+        // the atmosphere); otherwise borrow the rainy base type's data.
+        let (replacement, amount) = if original_rain > 0.0 {
+            (original, original_rain)
+        } else {
+            let replacement = self.preset(base)?;
+            let amount = if replacement == current {
+                rain
+            } else {
+                preset_rain_with(replacement, cache)?
+            };
+            (replacement, amount)
+        };
+        // The tag's strength is a floor: it never weakens the data's own rain.
+        let amount = tag
+            .and_then(precipitation)
+            .map_or(amount, |(_, strength)| amount.max(strength));
+        if amount <= 0.0 {
             return None;
+        }
+        // A wet type's own `ModAtmosphere` stays, unless the sky is to be the
+        // rainy base type's ([`sky_synced`]).
+        let original_atmosphere = match ours {
+            Some(p) => p.original_atmosphere,
+            None => self.atmosphere(index)?,
+        };
+        let replacement_atmosphere = if sky_synced() { self.atmosphere(base)? } else { original_atmosphere };
+        if replacement == original && replacement_atmosphere == original_atmosphere {
+            return Some((amount, None));
         }
         Some((
             amount,
@@ -358,8 +521,22 @@ impl Types {
                 kind,
                 original,
                 replacement,
+                original_atmosphere,
+                replacement_atmosphere,
+                precipitation: tag.unwrap_or(0),
             }),
         ))
+    }
+
+    fn has_missing_rain(&self, blend: Blend, cache: &mut MappedCache) -> bool {
+        let mut wet_preset_rain = |index: i32| {
+            let index = usize::try_from(index).ok()?;
+            rainy_base(self.kind(index, cache)?)?;
+            preset_rain_with(self.preset(index)?, cache)
+        };
+        let t = sanitize_interp(blend.interp);
+        ((blend.next < 0 || t < 1.0) && wet_preset_rain(blend.prev) == Some(0.0))
+            || (blend.next >= 0 && t > 0.0 && wet_preset_rain(blend.next) == Some(0.0))
     }
 
     fn plan(
@@ -374,10 +551,14 @@ impl Types {
         } else {
             self.sample(usize::try_from(blend.next).ok()?, old, cache)?
         };
-        let amount = blend_rain(prev, blend.next, next, sanitize_interp(blend.interp));
-        if amount <= 0.0 {
+        let interp = sanitize_interp(blend.interp);
+        // Whether the wet type has any part in it. While its rain is held back the
+        // patches and an override of 0 stay: let go, the game would rain by itself.
+        let part = if blend.next < 0 { prev } else { prev * (1.0 - interp) + next * interp };
+        if part <= 0.0 {
             return None;
         }
+        let amount = blend_rain(prev, blend.next, next, interp);
         let patches = [a, b];
         if patches != *old && patches.iter().any(Option::is_some) {
             for base in RAINY_BASE_TYPES {
@@ -395,14 +576,33 @@ impl Types {
     fn restore(&self, patch: Patch, cache: &mut MappedCache) {
         // A load can rebuild a table in place. Never replace a different kind,
         // a new game-owned preset or a pointer whose old allocation is gone.
-        if self.kind(patch.index, cache) == Some(patch.kind)
-            && let Some(slot) = self.slot(patch.index)
-            && slot.load(Ordering::Relaxed) == patch.replacement
+        if self.kind(patch.index, cache) != Some(patch.kind) {
+            return;
+        }
+        let Some(slot) = self.slot(patch.index) else {
+            return;
+        };
+        let preset = slot.load(Ordering::Relaxed);
+        if patch.original != patch.replacement
+            && preset == patch.replacement
             && preset_rain_with(patch.original, cache).is_some()
         {
             let _ = slot.compare_exchange(
                 patch.replacement,
                 patch.original,
+                Ordering::Relaxed,
+                Ordering::Relaxed,
+            );
+        }
+        // The atmosphere goes back on its own, also when the game already put
+        // the preset back, but not into a record that now holds another preset.
+        if patch.original_atmosphere != patch.replacement_atmosphere
+            && (preset == patch.replacement || preset == patch.original)
+            && let Some(atmosphere) = self.atmosphere_slot(patch.index)
+        {
+            let _ = atmosphere.compare_exchange(
+                patch.replacement_atmosphere,
+                patch.original_atmosphere,
                 Ordering::Relaxed,
                 Ordering::Relaxed,
             );
@@ -428,8 +628,9 @@ struct State {
     patches: [Option<Patch>; 2],
     // Original and last written bits, so even a nonstandard override round-trips exactly.
     fx: Option<(u32, u32)>,
-    // Last logged engagement state: Some((prev, next, patched_count)) when active, None when idle.
-    logged_active: Option<(i32, i32, u8)>,
+    // Last logged engagement state: Some((prev, next, patched_count, falls)) when active, None when idle.
+    logged_active: Option<(i32, i32, u8, bool)>,
+    logged_disabled_wet: bool,
     // Root pointers (`WEATHER_TYPES_PTR`, `atmos_preset_mgr_ptr`) for `mapped_cache` invalidation.
     last_roots: (usize, usize),
     mapped_cache: MappedCache,
@@ -489,22 +690,57 @@ impl State {
             let Some(slot) = types.slot(patch.index) else {
                 continue;
             };
-            if self.patches.contains(&Some(patch))
-                && slot.load(Ordering::Relaxed) == patch.replacement
-            {
+            let owned_before = self.patches.contains(&Some(patch));
+            let preset_mine = slot.load(Ordering::Relaxed) == patch.replacement;
+            let atmosphere_slot = (patch.original_atmosphere != patch.replacement_atmosphere)
+                .then(|| types.atmosphere_slot(patch.index))
+                .flatten();
+            let atmosphere_mine = atmosphere_slot
+                .is_none_or(|a| a.load(Ordering::Relaxed) == patch.replacement_atmosphere);
+            if owned_before && preset_mine && atmosphere_mine {
                 continue;
             }
-            if slot
-                .compare_exchange(
-                    patch.original,
-                    patch.replacement,
-                    Ordering::Relaxed,
-                    Ordering::Relaxed,
-                )
-                .is_err()
+            let mut wrote_preset = false;
+            if !preset_mine {
+                if slot
+                    .compare_exchange(
+                        patch.original,
+                        patch.replacement,
+                        Ordering::Relaxed,
+                        Ordering::Relaxed,
+                    )
+                    .is_err()
+                {
+                    // Roll back only slots we acquired or already owned. A game
+                    // write that won this comparison must be left alone.
+                    for &p in wanted[..i].iter().chain(&self.patches).flatten() {
+                        types.restore(p, &mut self.mapped_cache);
+                    }
+                    self.patches = [None; 2];
+                    self.release_fx(fx);
+                    return;
+                }
+                wrote_preset = true;
+            }
+            if let Some(atmosphere) = atmosphere_slot
+                && atmosphere.load(Ordering::Relaxed) != patch.replacement_atmosphere
+                && atmosphere
+                    .compare_exchange(
+                        patch.original_atmosphere,
+                        patch.replacement_atmosphere,
+                        Ordering::Relaxed,
+                        Ordering::Relaxed,
+                    )
+                    .is_err()
             {
-                // Roll back only slots we acquired or already owned. A game
-                // write that won this comparison must be left alone.
+                if wrote_preset {
+                    let _ = slot.compare_exchange(
+                        patch.replacement,
+                        patch.original,
+                        Ordering::Relaxed,
+                        Ordering::Relaxed,
+                    );
+                }
                 for &p in wanted[..i].iter().chain(&self.patches).flatten() {
                     types.restore(p, &mut self.mapped_cache);
                 }
@@ -578,6 +814,7 @@ static STATE: Mutex<State> = Mutex::new(State {
     patches: [None; 2],
     fx: None,
     logged_active: None,
+    logged_disabled_wet: false,
     last_roots: (0, 0),
     mapped_cache: MappedCache::new(),
 });
@@ -686,7 +923,9 @@ pub(crate) unsafe fn tick() {
 
 // Same safety requirements as tick, with a validated site and exclusive state.
 unsafe fn tick_at(site: &Site, state: &mut State, enabled: bool) {
-    if !enabled && state.fx.is_none() && state.patches == [None; 2] {
+    let check_disabled_rain =
+        !enabled && !state.logged_disabled_wet && tracing::enabled!(tracing::Level::INFO);
+    if !enabled && !check_disabled_rain && state.fx.is_none() && state.patches == [None; 2] {
         return;
     }
     // SAFETY: on the weather thread after its update. All globals were checked
@@ -708,6 +947,15 @@ unsafe fn tick_at(site: &Site, state: &mut State, enabled: bool) {
         let blend = (enabled && !mission).then(|| site.active_blend());
         let fx = AtomicU32::from_ptr((base + RAIN_FX_OVERRIDE) as *mut u32);
         state.update(types, blend, fx);
+        // Inspect only contributing records, after restoring any live F10 patches.
+        if check_disabled_rain
+            && !mission
+            && let Some(types) = types
+            && types.has_missing_rain(site.active_blend(), &mut state.mapped_cache)
+        {
+            state.logged_disabled_wet = true;
+            tracing::info!("rain fix: disabled, active wet weather has a dry preset");
+        }
         let active_key = state.fx.map(|(_, mine)| {
             let b = blend.unwrap_or(Blend {
                 prev: -1,
@@ -717,16 +965,39 @@ unsafe fn tick_at(site: &Site, state: &mut State, enabled: bool) {
             let patched = state.patches.iter().flatten().count() as u8;
             (b.prev, b.next, patched, f32::from_bits(mine))
         });
-        let compact = active_key.map(|(p, n, c, _)| (p, n, c));
+        let compact = active_key.map(|(p, n, c, rain)| (p, n, c, rain > 0.0));
         if compact != state.logged_active {
             state.logged_active = compact;
             if let Some((prev, next, patched, intensity)) = active_key {
+                let atmosphere = state
+                    .patches
+                    .iter()
+                    .flatten()
+                    .find(|p| p.original_atmosphere != p.replacement_atmosphere)
+                    .map(|p| {
+                        format!(
+                            "{:#010x}->{:#010x}",
+                            p.original_atmosphere, p.replacement_atmosphere
+                        )
+                    })
+                    .unwrap_or_default();
+                let precipitation = state
+                    .patches
+                    .iter()
+                    .flatten()
+                    .map(|p| p.precipitation)
+                    .find(|&p| p != 0)
+                    .map(|p| format!("{p:#010x}"))
+                    .unwrap_or_default();
                 tracing::info!(
                     prev,
                     next,
                     patched,
                     intensity,
-                    "rain fix: driving falling rain"
+                    atmosphere = %atmosphere,
+                    precipitation = %precipitation,
+                    "rain fix: {}",
+                    if intensity > 0.0 { "driving falling rain" } else { "holding rain back, the sky is still mostly dry" }
                 );
             } else {
                 let reason = if !enabled {
@@ -802,16 +1073,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn rain_fix_defaults_to_the_weathers_choice_and_allows_opt_out() {
-        for unsaid in [true, false] {
-            assert_eq!(parse_enabled(None, unsaid), unsaid);
-            assert_eq!(parse_enabled(Some(" "), unsaid), unsaid);
-            for on in ["1", " 1 ", "on", "true", "yes"] {
-                assert!(parse_enabled(Some(on), unsaid), "{on}");
-            }
-            for off in ["0", " 0 ", "off", "OFF", "false", "no"] {
-                assert!(!parse_enabled(Some(off), unsaid), "{off}");
-            }
+    fn rain_fix_defaults_on_unless_explicitly_disabled() {
+        assert!(parse_enabled(None, true));
+        for value in ["", "1", "on", "true", " On ", "unknown"] {
+            assert!(parse_enabled(Some(value), true), "{value:?}");
+        }
+        for value in ["0", "off", "false", " 0 ", " OFF ", " FaLsE "] {
+            assert!(!parse_enabled(Some(value), true), "{value:?}");
         }
     }
 
@@ -822,6 +1090,55 @@ mod tests {
         assert_eq!(sanitize_interp(-0.2), 0.0);
         assert_eq!(blend_rain(0.75, -1, 0.0, 1.0), 0.75);
         assert_eq!(blend_rain(0.75, 8, 0.25, 0.5), 0.5);
+    }
+
+    #[test]
+    fn rain_comes_later_and_goes_earlier_between_dry_and_wet_without_a_jump() {
+        let steps = 1000;
+        let at = |i: i32| i as f32 / steps as f32;
+        let (mut last, mut first) = (0.0f32, None);
+        for i in 0..=steps {
+            let t = at(i);
+            let rain = blend_rain(0.0, 17, 0.8, t);
+            // The way back is the same way.
+            assert!((rain - blend_rain(0.8, 0, 0.0, 1.0 - t)).abs() < 1e-5, "{t}");
+            assert!((0.0..=0.8).contains(&rain) && rain >= last, "{t}");
+            // At most 2.15 times as fast as in step with the blend.
+            assert!(rain - last <= 0.8 * 2.15 / steps as f32 + 1e-6, "{t}");
+            // Never clearly more than in step.
+            assert!(rain <= 0.8 * t + 0.8 * 0.05, "{t}");
+            if rain > 0.0 && first.is_none() {
+                first = Some(t);
+            }
+            last = rain;
+        }
+        assert_eq!((blend_rain(0.0, 17, 0.8, 0.0), blend_rain(0.0, 17, 0.8, 1.0)), (0.0, 0.8));
+        assert_eq!((blend_rain(0.8, 0, 0.0, 0.0), blend_rain(0.8, 0, 0.0, 1.0)), (0.8, 0.0));
+        assert!((first.unwrap() - DRY_SHARE).abs() < 0.005);
+    }
+
+    #[test]
+    fn two_wet_types_blend_in_step_as_before() {
+        for i in 0..=20 {
+            let t = i as f32 / 20.0;
+            assert_eq!(blend_rain(0.2, 18, 0.8, t), 0.2 * (1.0 - t) + 0.8 * t);
+        }
+        // A whole shower, alone or beside itself, keeps all its rain.
+        assert_eq!(blend_rain(0.8, -1, 0.0, 0.0), 0.8);
+        assert_eq!(blend_rain(0.8, 17, 0.8, 0.0), 0.8);
+    }
+
+    #[test]
+    fn the_logged_shower_starts_and_ends_about_45_seconds_nearer_to_itself() {
+        // 2026-12-30, UTC: 0.35733 of 0.8 at 17:04:50.75, 0.29511 at 17:05:02.49.
+        let (a, b) = (1.0 - 0.357_333_57f32 / 0.8, 1.0 - 0.295_109_8f32 / 0.8);
+        let whole = 11.735 / (b - a);
+        assert!((149.0..153.0).contains(&whole), "{whole}");
+        assert!((44.0..47.0).contains(&(whole * DRY_SHARE)));
+        // Its first drops (0.00044) are held back.
+        assert_eq!(blend_rain(0.0, 135, 0.8, 0.000_444_03 / 0.8), 0.0);
+        // Where Rain Fix was switched on again there was less rain, and no jump up.
+        assert!(blend_rain(0.8, 121, 0.0, a) < 0.357);
     }
 
     #[test]
@@ -920,6 +1237,256 @@ mod tests {
     }
 
     #[test]
+    fn shower_precipitation_tags_pick_a_matching_base_and_amount() {
+        // 100_rain: base RAIN (Rain 0.6) and intensity 1.0.
+        assert_eq!(rainy_base_for(0xE726_79D5, Some(0x2045_4440)), Some(8));
+        // 60/80_rain -> RAIN; heavy rain from 60% -> THUNDERSTORM, below -> RAIN.
+        assert_eq!(rainy_base_for(0xE726_79D5, Some(0x7534_96AE)), Some(8));
+        assert_eq!(rainy_base_for(0xE726_79D5, Some(0x341E_67D4)), Some(8));
+        assert_eq!(rainy_base_for(0xE726_79D5, Some(0x60CE_51BB)), Some(10));
+        assert_eq!(rainy_base_for(0xE726_79D5, Some(0xF10E_1333)), Some(10));
+        assert_eq!(rainy_base_for(0xE726_79D5, Some(0xE45B_8E26)), Some(8));
+        assert_eq!(rainy_base_for(0xE726_79D5, Some(0xF959_E7D1)), Some(8));
+        // 40_rain -> DRIZZLE (0.4); 20_rain and drizzle tags stay SHOWER.
+        assert_eq!(rainy_base_for(0xE726_79D5, Some(0xDAB7_C79C)), Some(7));
+        assert_eq!(rainy_base_for(0xE726_79D5, Some(0x2F81_3006)), Some(12));
+        assert_eq!(rainy_base_for(0xE726_79D5, Some(0x2ADD_2736)), Some(12));
+        assert_eq!(rainy_base_for(0xE726_79D5, None), Some(12));
+        // Non-shower kinds keep their base whatever the tag says.
+        assert_eq!(rainy_base_for(0x995C_7F44, Some(0x60CE_51BB)), Some(7));
+        assert_eq!(precipitation(0x2045_4440), Some((Precip::Rain, 1.0)));
+        assert_eq!(precipitation(0x03AB_85B6), Some((Precip::None, 0.0)));
+        assert_eq!(precipitation(0), None);
+    }
+
+    #[test]
+    fn precipitation_tags_are_the_names_joaat_hashes() {
+        fn joaat(s: &str) -> u32 {
+            let mut h = 0u32;
+            for b in s.bytes() {
+                h = h.wrapping_add(u32::from(b.to_ascii_lowercase()));
+                h = h.wrapping_add(h << 10);
+                h ^= h >> 6;
+            }
+            h = h.wrapping_add(h << 3);
+            h ^= h >> 11;
+            h.wrapping_add(h << 15)
+        }
+        assert_eq!(joaat("w_mod_precip_0"), PRECIPITATION_TAGS[0].0);
+        for &(hash, family, strength) in &PRECIPITATION_TAGS[1..] {
+            let family = match family {
+                Precip::Drizzle => "drizzle",
+                Precip::Rain => "rain",
+                Precip::HeavyRain => "heavyrain",
+                Precip::None => unreachable!(),
+            };
+            let percent = (strength * 100.0).round() as u32;
+            let name = format!("w_mod_precip_{percent}_{family}");
+            assert_eq!(joaat(&name), hash, "{name}");
+        }
+        assert_eq!(joaat("w_mod_atmos_hipr"), 0x11B4_94D3);
+    }
+
+    const SHOWER: u32 = 0xE726_79D5;
+    const OWN_ATMOS: u32 = 0x11B4_94D3; // joaat("w_mod_atmos_hipr")
+
+    /// Writes a record word (`Mod*` axes, atmosphere) of type `index`.
+    fn set_word(types: Types, index: usize, offset: usize, value: u32) {
+        let at = types.record(index).unwrap() + offset;
+        // SAFETY: an aligned word inside the test's own record table.
+        unsafe { AtomicU32::from_ptr(at as *mut u32) }.store(value, Ordering::Relaxed);
+    }
+
+    fn atmosphere_of(types: Types, index: usize) -> u32 {
+        types.atmosphere(index).unwrap()
+    }
+
+    #[test]
+    fn precipitation_tag_raises_but_never_lowers_the_rain() {
+        let world = World::new();
+        world.kind.store(SHOWER, Ordering::Relaxed);
+        let types = world.init();
+        // 100_rain in the second Mod* word: base RAIN data (0.75) floored to 1.0.
+        set_word(types, 17, TYPE_ATMOSPHERE + 4, 0x2045_4440);
+        let mut state = State::default();
+        state.update(Some(types), Some(WET), &world.fx);
+        assert_eq!(types.preset(17), types.preset(8));
+        assert_eq!(world.intensity(), 1.0);
+        // 20_rain asks for 0.2: the data's own 0.75 stays.
+        set_word(types, 17, TYPE_ATMOSPHERE + 4, 0x2F81_3006);
+        state.update(Some(types), Some(WET), &world.fx);
+        assert_eq!(world.intensity(), 0.75);
+        // A tag in the atmosphere word is not a precipitation tag.
+        set_word(types, 17, TYPE_ATMOSPHERE + 4, 0);
+        set_word(types, 18, TYPE_ATMOSPHERE, 0x2045_4440);
+        assert_eq!(types.precipitation_tag(18), None);
+        state.update(Some(types), None, &world.fx);
+        assert_eq!(world.intensity(), -1.0);
+    }
+
+    #[test]
+    fn game_rewritten_atmosphere_is_claimed_again_while_the_patch_holds() {
+        let world = World::new();
+        let types = world.init();
+        set_word(types, 17, TYPE_ATMOSPHERE, OWN_ATMOS);
+        let mut state = State::default();
+        state.update(Some(types), Some(WET), &world.fx);
+        assert_eq!(atmosphere_of(types, 17), 0);
+        // The game puts the type's own atmosphere back; the next tick re-claims it.
+        set_word(types, 17, TYPE_ATMOSPHERE, OWN_ATMOS);
+        state.update(Some(types), Some(WET), &world.fx);
+        assert_eq!(atmosphere_of(types, 17), 0);
+        assert_eq!(types.preset(17), types.preset(8));
+        // A third value written by the game is left alone and the patch released.
+        set_word(types, 17, TYPE_ATMOSPHERE, 0x1234_5678);
+        state.update(Some(types), Some(WET), &world.fx);
+        assert_eq!(atmosphere_of(types, 17), 0x1234_5678);
+        assert_eq!(types.preset(17), Some(world.dry.as_ptr() as usize));
+        assert_eq!(world.intensity(), -1.0);
+    }
+
+    #[test]
+    fn a_types_own_sky_stays_unless_asked_for() {
+        SKY.with(|s| s.set(false));
+        // A shower keeps a shower's data, whatever its tag.
+        for tag in [Some(0xDAB7_C79C), Some(0x2045_4440), Some(0x60CE_51BB), None] {
+            assert_eq!(rainy_base_for(SHOWER, tag), Some(12));
+        }
+        let world = World::new();
+        let types = world.init();
+        set_word(types, 17, TYPE_ATMOSPHERE, OWN_ATMOS);
+        let mut state = State::default();
+        state.update(Some(types), Some(WET), &world.fx);
+        // It rains, under the type's own sky.
+        assert_eq!(types.preset(17), types.preset(8));
+        assert_eq!(world.intensity(), 0.75);
+        assert_eq!(atmosphere_of(types, 17), OWN_ATMOS);
+        // The game puts just the preset back: it is claimed again.
+        types.slot(17).unwrap().store(world.dry.as_ptr() as usize, Ordering::Relaxed);
+        state.update(Some(types), Some(WET), &world.fx);
+        assert_eq!(types.preset(17), types.preset(8));
+        state.update(Some(types), Some(DRY), &world.fx);
+        assert_eq!(types.preset(17), Some(world.dry.as_ptr() as usize));
+        assert_eq!(atmosphere_of(types, 17), OWN_ATMOS);
+        assert_eq!(world.intensity(), -1.0);
+    }
+
+    #[test]
+    fn raining_type_with_a_sunny_atmosphere_only_gets_the_atmosphere_synced() {
+        let world = World::new();
+        let types = world.init();
+        let wet = world.wet.as_ptr() as usize;
+        types.slot(17).unwrap().store(wet, Ordering::Relaxed);
+        set_word(types, 17, TYPE_ATMOSPHERE, OWN_ATMOS);
+        let mut state = State::default();
+        state.update(Some(types), Some(WET), &world.fx);
+        // The game's own rain data stays; only the sunny atmosphere goes.
+        assert_eq!(types.preset(17), Some(wet));
+        assert_eq!(atmosphere_of(types, 17), 0);
+        assert_eq!(world.intensity(), 0.75);
+        state.update(Some(types), Some(DRY), &world.fx);
+        assert_eq!(atmosphere_of(types, 17), OWN_ATMOS);
+        assert_eq!(types.preset(17), Some(wet));
+        assert_eq!(world.intensity(), -1.0);
+        // Nothing to sync: no patch at all, the rain is still driven.
+        set_word(types, 17, TYPE_ATMOSPHERE, 0);
+        state.update(Some(types), Some(WET), &world.fx);
+        assert_eq!(state.patches, [None; 2]);
+        assert_eq!(world.intensity(), 0.75);
+    }
+
+    #[test]
+    fn swapped_type_moves_to_an_atmosphere_only_patch_when_its_own_data_rains() {
+        let world = World::new();
+        let types = world.init();
+        set_word(types, 17, TYPE_ATMOSPHERE, OWN_ATMOS);
+        let mut state = State::default();
+        state.update(Some(types), Some(WET), &world.fx);
+        assert_eq!(types.preset(17), types.preset(8));
+        // The type's own data starts raining: give it back, keep the sky in step.
+        world.dry[PRESET_RAIN / 4].store(0.5f32.to_bits(), Ordering::Relaxed);
+        state.update(Some(types), Some(WET), &world.fx);
+        assert_eq!(types.preset(17), Some(world.dry.as_ptr() as usize));
+        assert_eq!(atmosphere_of(types, 17), 0);
+        assert_eq!(world.intensity(), 0.5);
+        state.update(Some(types), None, &world.fx);
+        assert_eq!(atmosphere_of(types, 17), OWN_ATMOS);
+    }
+
+    #[test]
+    fn wet_blend_keeps_the_rainy_atmosphere_when_the_game_restores_only_the_preset() {
+        let world = World::new();
+        let types = world.init();
+        let dry = world.dry.as_ptr() as usize;
+        set_word(types, 17, TYPE_ATMOSPHERE, OWN_ATMOS);
+        let mut state = State::default();
+        state.update(Some(types), Some(WET), &world.fx);
+        assert_eq!(types.preset(17), types.preset(8));
+        assert_eq!(atmosphere_of(types, 17), 0);
+
+        types.slot(17).unwrap().store(dry, Ordering::Relaxed);
+        state.update(Some(types), Some(WET), &world.fx);
+        assert_eq!(types.preset(17), types.preset(8));
+        assert_eq!(atmosphere_of(types, 17), 0);
+        assert_eq!(world.intensity(), 0.75);
+
+        state.update(Some(types), Some(DRY), &world.fx);
+        assert_eq!(types.preset(17), Some(dry));
+        assert_eq!(atmosphere_of(types, 17), OWN_ATMOS);
+        assert_eq!(world.intensity(), -1.0);
+    }
+
+    #[test]
+    fn atmosphere_restores_even_after_the_game_put_the_preset_back() {
+        let world = World::new();
+        let types = world.init();
+        let dry = world.dry.as_ptr() as usize;
+        set_word(types, 17, TYPE_ATMOSPHERE, OWN_ATMOS);
+        let mut state = State::default();
+        state.update(Some(types), Some(WET), &world.fx);
+        assert_eq!(atmosphere_of(types, 17), 0);
+        // The game restores the preset itself; the atmosphere must not stay rainy.
+        types.slot(17).unwrap().store(dry, Ordering::Relaxed);
+        state.update(Some(types), None, &world.fx);
+        assert_eq!(atmosphere_of(types, 17), OWN_ATMOS);
+        // A record that now holds some other preset keeps whatever it has.
+        set_word(types, 17, TYPE_ATMOSPHERE, OWN_ATMOS);
+        state.update(Some(types), Some(WET), &world.fx);
+        assert_eq!(atmosphere_of(types, 17), 0);
+        let other = world.wet.as_ptr() as usize + 4;
+        types.slot(17).unwrap().store(other, Ordering::Relaxed);
+        state.update(Some(types), None, &world.fx);
+        assert_eq!(atmosphere_of(types, 17), 0);
+        assert_eq!(types.preset(17), Some(other));
+    }
+
+    #[test]
+    fn wet_patch_syncs_base_atmosphere_and_restores_the_types_own() {
+        let world = World::new();
+        let types = world.init();
+        let own = 0x11b4_94d3u32; // joaat("w_mod_atmos_hipr")
+        let base = 0x0000_0042u32;
+        types.atmosphere_slot(17).unwrap().store(own, Ordering::Relaxed);
+        types.atmosphere_slot(8).unwrap().store(base, Ordering::Relaxed);
+        let mut state = State::default();
+        state.update(Some(types), Some(WET), &world.fx);
+        assert_eq!(types.preset(17), types.preset(8));
+        assert_eq!(types.atmosphere_slot(17).unwrap().load(Ordering::Relaxed), base);
+        state.update(Some(types), None, &world.fx);
+        assert_eq!(types.atmosphere_slot(17).unwrap().load(Ordering::Relaxed), own);
+        // A wet type that already has no atmosphere override needs no atmosphere swap.
+        types.atmosphere_slot(18).unwrap().store(base, Ordering::Relaxed);
+        state.update(
+            Some(types),
+            Some(Blend { prev: 18, next: -1, interp: 0.0 }),
+            &world.fx,
+        );
+        assert_eq!(types.atmosphere_slot(18).unwrap().load(Ordering::Relaxed), base);
+        state.update(Some(types), None, &world.fx);
+        assert_eq!(types.atmosphere_slot(18).unwrap().load(Ordering::Relaxed), base);
+    }
+
+    #[test]
     fn wet_blend_releases_both_presets_and_fx_on_dry_or_disable() {
         let world = World::new();
         let types = world.init();
@@ -934,7 +1501,7 @@ mod tests {
                 }),
                 &world.fx,
             );
-            assert_eq!(world.intensity(), 0.375);
+            assert_eq!(world.intensity(), 0.75 * dry_edge(0.5));
             assert_eq!(types.preset(17), types.preset(8));
             assert_eq!(types.preset(18), Some(world.dry.as_ptr() as usize));
             state.update(Some(types), Some(Blend { next: 18, ..WET }), &world.fx);
@@ -945,6 +1512,37 @@ mod tests {
                 assert_eq!(types.preset(index), Some(world.dry.as_ptr() as usize));
             }
             assert_eq!(world.intensity(), -1.0);
+        }
+    }
+
+    #[test]
+    fn held_back_rain_is_nought_and_f10_lets_go_of_it_and_takes_it_up_again() {
+        for own_rain in [false, true] {
+            let world = World::new();
+            let types = world.init();
+            // Also where the type's own data rains: let go, it would fall at once.
+            if own_rain {
+                types.slot(17).unwrap().store(world.wet.as_ptr() as usize, Ordering::Relaxed);
+            }
+            let own = types.preset(17);
+            let mut state = State::default();
+            let coming = |interp| Some(Blend { prev: 0, next: 17, interp });
+            let going = |interp| Some(Blend { prev: 17, next: 0, interp });
+            state.update(Some(types), coming(0.0), &world.fx);
+            assert_eq!((world.intensity(), types.preset(17)), (-1.0, own));
+            for blend in [coming(0.001), coming(DRY_SHARE), going(1.0 - DRY_SHARE + 0.001), going(0.999)] {
+                state.update(Some(types), blend, &world.fx);
+                assert_eq!((world.intensity(), types.preset(17)), (0.0, types.preset(8)));
+                // Off gives everything back, On has it as it was.
+                state.update(Some(types), None, &world.fx);
+                assert_eq!((world.intensity(), types.preset(17)), (-1.0, own));
+                state.update(Some(types), blend, &world.fx);
+                assert_eq!(world.intensity(), 0.0);
+            }
+            state.update(Some(types), coming(1.0), &world.fx);
+            assert_eq!(world.intensity(), 0.75);
+            state.update(Some(types), going(1.0), &world.fx);
+            assert_eq!((world.intensity(), types.preset(17)), (-1.0, own));
         }
     }
 
@@ -1201,17 +1799,7 @@ mod tests {
         assert_eq!(calls, 1);
     }
 
-    #[test]
-    fn weather_ticks_probe_only_on_warmup_and_root_changes() {
-        let world = World::new();
-        let replacement = World::new();
-        let table = world.init().table;
-        let other_table = replacement.init().table;
-        let managers = [const { [const { AtomicU32::new(0) }; 2] }; 2];
-        let mgr = managers[0].as_ptr() as usize;
-        let other_mgr = managers[1].as_ptr() as usize;
-        let mut state = State::default();
-
+    fn weather_site() -> (Vec<u64>, Site) {
         // Back just the span between the first and last fixed RVAs. Keep the
         // installed SITE and process-wide settings untouched during tests.
         let mut image = vec![0u64; (INTERP - RAIN_FX_OVERRIDE) / 8 + 1];
@@ -1225,13 +1813,97 @@ mod tests {
                 ..supported(IMAGE).unwrap().globals
             },
         };
-        // SAFETY: aligned, disjoint fields in image. Both tables and managers
-        // remain live on this thread through the last tick.
+        // SAFETY: aligned, disjoint fields in image.
         let field = |rva| unsafe { AtomicU32::from_ptr((site.base + rva) as *mut u32) };
         field(WEATHER_TYPE_COUNT).store(19, Ordering::Relaxed);
         field(site.globals.force_type_idx).store(u32::MAX, Ordering::Relaxed);
         field(site.globals.override_type_idx).store(u32::MAX, Ordering::Relaxed);
         field(RAIN_FX_OVERRIDE).store((-1.0f32).to_bits(), Ordering::Relaxed);
+        (image, site)
+    }
+
+    #[test]
+    fn disabled_wet_weather_logs_once_only_for_missing_free_roam_rain() {
+        use std::sync::Arc;
+        use tracing::{Event, Level, Metadata, Subscriber, span};
+
+        struct CountInfo(Arc<AtomicUsize>);
+        impl Subscriber for CountInfo {
+            fn enabled(&self, meta: &Metadata<'_>) -> bool {
+                *meta.level() == Level::INFO
+            }
+            fn event(&self, event: &Event<'_>) {
+                event.record(
+                    &mut |field: &tracing::field::Field, value: &dyn std::fmt::Debug| {
+                        if field.name() == "message"
+                            && format!("{value:?}").contains("rain fix: disabled")
+                        {
+                            self.0.fetch_add(1, Ordering::Relaxed);
+                        }
+                    },
+                );
+            }
+            fn new_span(&self, _: &span::Attributes<'_>) -> span::Id {
+                span::Id::from_u64(1)
+            }
+            fn record(&self, _: &span::Id, _: &span::Record<'_>) {}
+            fn record_follows_from(&self, _: &span::Id, _: &span::Id) {}
+            fn enter(&self, _: &span::Id) {}
+            fn exit(&self, _: &span::Id) {}
+        }
+
+        let count = Arc::new(AtomicUsize::new(0));
+        // While only one subscriber exists, an event first reached by another
+        // test's thread, which has none, is switched off for every thread.
+        let _second = tracing::Dispatch::new(CountInfo(Arc::default()));
+        let _guard = tracing::subscriber::set_default(CountInfo(count.clone()));
+        let (_image, site) = weather_site();
+        let world = World::new();
+        let types = world.init();
+        let mut state = State::default();
+        let manager = [AtomicU32::new(0), AtomicU32::new(0)];
+        // SAFETY: the image, weather table and manager stay live for all ticks.
+        let field = |rva| unsafe { AtomicU32::from_ptr((site.base + rva) as *mut u32) };
+        unsafe {
+            ((site.base + WEATHER_TYPES_PTR) as *mut usize).write(types.table);
+            ((site.base + site.globals.atmos_preset_mgr_ptr) as *mut usize)
+                .write(manager.as_ptr() as usize);
+        }
+        let tick = |state: &mut State, enabled| unsafe { tick_at(&site, state, enabled) };
+        field(NEXT_TYPE_IDX).store(17, Ordering::Relaxed);
+        tick(&mut state, false); // The wet record has zero weight.
+        field(INTERP).store(0.5f32.to_bits(), Ordering::Relaxed);
+        for owner in [field(site.globals.on_mission_flag), &manager[1]] {
+            owner.store(1, Ordering::Relaxed);
+            tick(&mut state, false);
+            owner.store(0, Ordering::Relaxed);
+        }
+        world.dry[PRESET_RAIN / 4].store(0.5f32.to_bits(), Ordering::Relaxed);
+        tick(&mut state, false);
+        world.dry[PRESET_RAIN / 4].store(0, Ordering::Relaxed);
+        assert_eq!(count.load(Ordering::Relaxed), 0);
+        tick(&mut state, false);
+        assert_eq!(count.load(Ordering::Relaxed), 1);
+        tick(&mut state, false);
+        tick(&mut state, true);
+        tick(&mut state, false);
+        assert_eq!(count.load(Ordering::Relaxed), 1);
+        assert_eq!(types.preset(17), Some(world.dry.as_ptr() as usize));
+    }
+
+    #[test]
+    fn weather_ticks_probe_only_on_warmup_and_root_changes() {
+        let world = World::new();
+        let replacement = World::new();
+        let table = world.init().table;
+        let other_table = replacement.init().table;
+        let managers = [const { [const { AtomicU32::new(0) }; 2] }; 2];
+        let mgr = managers[0].as_ptr() as usize;
+        let other_mgr = managers[1].as_ptr() as usize;
+        let mut state = State::default();
+        let (_image, site) = weather_site();
+        // SAFETY: aligned, disjoint fields in the live test image.
+        let field = |rva| unsafe { AtomicU32::from_ptr((site.base + rva) as *mut u32) };
         let mut run = |table: usize, manager: usize, prev: u32, next: u32, interp: f32, expected: f32| {
             field(PREV_TYPE_IDX).store(prev, Ordering::Relaxed);
             field(NEXT_TYPE_IDX).store(next, Ordering::Relaxed);
@@ -1248,9 +1920,9 @@ mod tests {
         assert!(run(table, mgr, 17, 18, 0.5, 0.75) > 0);
         for _ in 0..32 {
             assert_eq!(run(table, mgr, 17, 18, 0.25, 0.75), 0);
-            assert_eq!(run(table, mgr, 18, 0, 0.5, 0.375), 0);
+            assert_eq!(run(table, mgr, 18, 0, 0.5, 0.75 * dry_edge(0.5)), 0);
             assert_eq!(run(table, mgr, 0, u32::MAX, 0.0, -1.0), 0);
-            assert_eq!(run(table, mgr, 0, 17, 0.75, 0.5625), 0);
+            assert_eq!(run(table, mgr, 0, 17, 0.75, 0.75 * dry_edge(0.75)), 0);
         }
         // Changing either root independently must invalidate even when the
         // new address lies inside an already cached region.
