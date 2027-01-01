@@ -17,7 +17,7 @@ const GRAD: [Rgba; 3] = [
     Rgba::hex(0xff75b6),
 ];
 const XESS_NOTICE: &str = "XeSS files are missing. With XeSS enabled, start the game once from launcher.cmd to download them.";
-const NR_NOTICE: &str = "Its files are missing. Switch it off and on to download them (745 MB).";
+const NR_NOTICE: &str = "Its files are missing. Download them in Help & Tools, or switch it off and on (745 MB).";
 const DEV_HINT: &str =
     "Developer Mode is off. Turn it on to let the game pause background shader work.";
 const DEV_BUTTON: &str = "Open Developer Mode";
@@ -1430,6 +1430,7 @@ impl AppState {
             || self.heap.as_ref().is_some_and(|r| {
                 matches!(r.state, nv_heap::State::Failed | nv_heap::State::Declined)
             });
+        let nr_ready = frontier::nr_ready(&self.root);
         let items = [
             (
                 STEAM,
@@ -1471,6 +1472,16 @@ impl AppState {
                 "Advanced overrides",
                 "View active launch overrides",
                 true,
+            ),
+            (
+                NR_FILES,
+                "DLSS 5 files",
+                if nr_ready {
+                    "Installed · Switch DLSS 5 on in Graphics"
+                } else {
+                    "Not installed · Select to download (745 MB)"
+                },
+                !nr_ready,
             ),
         ];
         for (i, (id, title, sub, ok)) in items.iter().enumerate() {
@@ -1817,7 +1828,8 @@ fn help_and_conflict_layout_at_both_window_sizes() -> Result<()> {
         assert!(hit(STEAM).right() < hit(DESKTOP).x);
         assert!(hit(REPORT).right() < hit(INCLUDE_SAVE).x);
         assert!(hit(DESKTOP).bottom() < hit(INCLUDE_SAVE).y);
-        for id in [DESKTOP, STEAM, REPORT, INCLUDE_SAVE, HISTORY, ENV] {
+        assert!(hit(ENV).right() < hit(NR_FILES).x);
+        for id in [DESKTOP, STEAM, REPORT, INCLUDE_SAVE, HISTORY, ENV, NR_FILES] {
             let r = hit(id);
             for h in a.hits.iter().filter(|h| h.node != id) {
                 let q = h.rect;

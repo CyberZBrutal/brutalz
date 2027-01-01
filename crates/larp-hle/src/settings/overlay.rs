@@ -55,6 +55,11 @@ fn link(id: SettingId) -> Link {
             Link::Opt { key: "texture_detail", picks: &["full", "1 level down", "2 levels down"] }
         }
         SettingId::MotionBlur => Link::Opt { key: "motion_blur", picks: &["off", "on"] },
+        SettingId::NightLight => Link::Opt {
+            key: "night_light",
+            picks: &["off", "0.5", "1.0", "1.5", "2.0", "2.5", "3.0"],
+        },
+        SettingId::Vignette => Link::Opt { key: "dark_edges", picks: &["off", "on"] },
         SettingId::Weather => Link::Kept {
             key: WEATHER,
             var: Some("LARP_WEATHER"),

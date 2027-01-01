@@ -120,6 +120,7 @@ The bundled launchers clear unknown inherited `LARP_*` variables and keep allowl
 | `LARP_WEATHER_VARIANCE` | `low`, `medium`, `high`, `extreme` | `high` | How restless the varied weather is. |
 | `LARP_RAIN_FIX` | `0`, `1` | `1` (`0` with `LARP_WEATHER=off`) | Rain that falls when the weather is rain, outside missions and scenes. |
 | `LARP_RAIN_SKY` | `0`, `1` | `0` | The sky goes by the rain's strength too, as in Tequila. A shower's clouds turn white with it. |
+| `LARP_NIGHT_LIGHT` | `off`, `0` .. `3.0` | `off` | A brighter night, in stops of the game's own exposure: it comes at dusk and goes at dawn (also `night_light`, live in the `F10` menu, Night Light). |
 | `LARP_STREET_LAMPS` | `0`, `1` | `1` | The lamps of parks and paths light the ground out to 850 m at night. |
 | `LARP_GAME_DIR` | `<folder>` | unset | The user's dump of the title. An empty value is as unset. |
 | `LARP_CACHE_DIR` | `<folder>` | `%LOCALAPPDATA%\larp-epoch3-frontier\cache-v06\` in bundled launchers | Root for derived data, including translated shaders and pipelines. The bundled launchers fall back to `<install>\cache-v06\`. The bare executable uses `%LOCALAPPDATA%\larp\cache` when unset. |
@@ -196,4 +197,4 @@ The bundled launchers clear unknown inherited `LARP_*` variables and keep allowl
 | `LARP_CORES` | `fast`, `free`, `title`, `spread`, `tiers` | `fast` | CPU placement policy. `tiers` opts into three-tier placement on hybrid CPUs. |
 | `LARP_FRAME_PACING` | `cap`, `smooth`, `static` | `cap` | `smooth` adapts the interval to recent frame times. `static` targets a fixed interval. `cap` uses the existing frame cap. |
 | `LARP_XESS_FG` | `off`, `2`, `3`, `4` | `off` | Requests Intel XeSS Frame Generation when the required libraries and hardware are available. |
-| `LARP_VIGNETTE` / `LARP_DOF` | `0`, `1` | on | `0` disables the corresponding vignette or depth-of-field effect. |
+| `LARP_VIGNETTE` / `LARP_DOF` | `0`, `1` | on | `0` disables the corresponding vignette or depth-of-field effect. The vignette takes the dark top, bottom and sides of the picture with it (also `dark_edges`, live in the `F10` menu, Vignette). |

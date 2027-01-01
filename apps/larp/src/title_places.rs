@@ -156,6 +156,98 @@ impl ViewCorners {
     pub const SCREEN: usize = 0x200;
 }
 
+/// The time-of-day values the title makes its post-processing settings from, once a frame (`apps/larp`
+/// `picture_values.rs`): an array of `f32`, one a variable, by the variable's index in a table of them (24 bytes a
+/// variable: its index, the hash of its name, its default, and more).
+#[derive(Debug, Clone, Copy)]
+pub struct PictureValues {
+    /// The one call of the function that makes the settings, and the function.
+    pub build_call: usize,
+    pub builder: usize,
+    /// The frame's values, and the table of the variables.
+    pub values: usize,
+    pub table: usize,
+    /// The index of the permanent vignette's intensity.
+    pub vignette: usize,
+    /// The screen gradient's, as (first index, how many): the colours from top to bottom, their factors, the colours from
+    /// left to right, their factors. All are 1 by default, which is no shade.
+    pub gradient: [(usize, usize); 4],
+    /// The index of the stops added to the exposure, 0 by default.
+    pub exposure_tweak: usize,
+}
+
+impl PictureValues {
+    /// How many variables the gradient has.
+    pub const EDGES: usize = 30;
+
+    /// The gradient's indices, in order.
+    pub fn edges(&self) -> impl Iterator<Item = usize> + '_ {
+        self.gradient.iter().flat_map(|&(first, count)| first..first + count)
+    }
+
+    /// Why what `read(offset, len)` gives is not what this table was made from (the call, every variable's index and
+    /// default, the names that are known), or `None` when all of it is as expected.
+    pub fn mismatch(&self, read: impl Fn(usize, usize) -> Vec<u8>) -> Option<String> {
+        let call = CallSite { rva: self.build_call, target: self.builder }.bytes();
+        let found = read(self.build_call, 5);
+        if found != call {
+            return Some(format!("title+{:#x} is not the call of title+{:#x}", self.build_call, self.builder));
+        }
+        let entry = |index: usize| {
+            let bytes = read(self.table + 24 * index, 12);
+            let word = |at: usize| u32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]);
+            (word(0) as usize, word(4), f32::from_bits(word(8)))
+        };
+        let ones = self.edges().chain([self.vignette]).map(|index| (index, 1.0));
+        for (index, default) in ones.chain([(self.exposure_tweak, 0.0)]) {
+            let (own, _, has) = entry(index);
+            if own != index || has != default {
+                return Some(format!("variable {index:#x} is {own:#x} with the default {has}, not itself with {default}"));
+            }
+        }
+        let [vertical, _, horizontal, _] = self.gradient.map(|(first, _)| first);
+        let named = [
+            (self.vignette, "postfx_vignette_intensity"),
+            (vertical, "postfx_grad_top_col_r"),
+            (vertical + 8, "postfx_grad_bottom_col_b"),
+            (horizontal, "postfx_grad_left_col_r"),
+            (horizontal + 8, "postfx_grad_right_col_b"),
+            (self.exposure_tweak, "postfx_exposure_tweak"),
+        ];
+        named
+            .into_iter()
+            .find(|&(index, name)| entry(index).1 != name_hash(name))
+            .map(|(index, name)| format!("variable {index:#x} is not {name}"))
+    }
+}
+
+/// The title's hash of a name.
+fn name_hash(name: &str) -> u32 {
+    let mut hash = 0u32;
+    for byte in name.bytes() {
+        hash = hash.wrapping_add(u32::from(byte));
+        hash = hash.wrapping_add(hash << 10);
+        hash ^= hash >> 6;
+    }
+    hash = hash.wrapping_add(hash << 3);
+    hash ^= hash >> 11;
+    hash.wrapping_add(hash << 15)
+}
+
+const PICTURE_VALUES: PictureValues = PictureValues {
+    build_call: 0x162_DDA4,
+    builder: 0x162_DDB0,
+    values: 0xAB4_8D40,
+    table: 0x65D_9A20,
+    vignette: 0x2E5,
+    gradient: [(0x2AF, 9), (0x2BB, 6), (0x2C5, 9), (0x2D1, 6)],
+    exposure_tweak: 0x31B,
+};
+
+pub fn picture_values(blake3_hex: &str) -> Option<PictureValues> {
+    blake3_hex.eq_ignore_ascii_case(BUILD).then_some(PICTURE_VALUES)
+}
+
 const GI_LEVELS: GiLevels = GiLevels { table: 0x6B4_D760 };
 
 pub fn gi_levels(blake3_hex: &str) -> Option<GiLevels> {

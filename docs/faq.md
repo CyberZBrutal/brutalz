@@ -81,4 +81,4 @@ Download and extract the `larp-more-better-v0.6.0-universal.zip` release asset. 
 
 ### 10. Can I disable lens flares or the vignette effect?
 
-Set `vignette = off` and `depth_of_field = off` in `options.ini`. The corresponding `env.ini` overrides are `LARP_VIGNETTE=0` and `LARP_DOF=0`. The launcher also accepts `aim_vignette = off` and `lens_flare = off` as compatibility settings. Their effect depends on the title and launcher path.
+The vignette is a switch in the F10 menu (Display & HDR, Vignette). Or set `vignette = off` and `depth_of_field = off` in `options.ini`. The corresponding `env.ini` overrides are `LARP_VIGNETTE=0` and `LARP_DOF=0`. The launcher also accepts `aim_vignette = off` and `lens_flare = off` as compatibility settings. Their effect depends on the title and launcher path.

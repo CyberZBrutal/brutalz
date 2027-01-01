@@ -32,6 +32,7 @@ mod near_detail;
 mod nvprofile;
 mod old_page;
 mod phone_exposure;
+mod picture_values;
 mod pieces;
 mod poolfix;
 mod poolfull;

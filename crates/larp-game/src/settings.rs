@@ -61,6 +61,10 @@ pub enum Target {
     /// Upscaler mip LOD bias softening in levels (`larp_gpu::sampler::set_upscaler_bias`):
     /// negative = auto by render scale, 0.0..=2.0 = manual offset.
     TextureBias,
+    /// Whether the title keeps the dark edges of its picture (`larp_hle::picture`): 0 off, 1 on.
+    Vignette,
+    /// Stops of exposure added at night (`larp_hle::picture`), 0 as the title has it.
+    NightLight,
     /// Native HDR tone mapping & grading (`larp_gpu::tonemap`, `b13 space50`).
     HdrTonemap { field: u8 },
     /// Opt-in NVAPI CPU-Visible VRAM (CVV) for NVIDIA GPUs with Resizable BAR /
@@ -114,6 +118,8 @@ impl Target {
             Target::TextureDetail => Some("full"),
             Target::VramLimit => Some("off"),
             Target::TextureBias => Some("auto"),
+            Target::Vignette => Some("on"),
+            Target::NightLight => Some("off"),
             Target::HdrTonemap { field: 0 } => Some("the launcher's tone mapper, where HDR is on"),
             Target::HdrTonemap { field: 1 } => Some("the launcher's peak, else the display's"),
             Target::HdrTonemap { field: 14 } => Some("the launcher's screen vignette setting"),
@@ -149,6 +155,8 @@ impl Target {
             | Target::TextureDetail
             | Target::VramLimit
             | Target::TextureBias
+            | Target::Vignette
+            | Target::NightLight
             | Target::HdrTonemap { .. }
             | Target::NvapiCvv
             | Target::FirstPerson
@@ -453,6 +461,34 @@ pub const SETTINGS: &[Setting] = &[
         ],
         when: When::Now,
         env: Some("LARP_EXPOSURE"),
+    },
+    Setting {
+        key: "dark_edges",
+        page: Page::Picture,
+        label: "Vignette",
+        about: "The darker edges the title gives the whole picture, the bottom's above all. Off takes them away. Aiming, speed and the title's own effects keep theirs.",
+        target: Target::Vignette,
+        choices: SWITCH,
+        when: When::Now,
+        env: Some("LARP_VIGNETTE"),
+    },
+    Setting {
+        key: "night_light",
+        page: Page::Picture,
+        label: "Night light",
+        about: "A brighter night, in stops of the title's own exposure: it comes at dusk and goes at dawn, and the day stays as it is.",
+        target: Target::NightLight,
+        choices: &[
+            c("off", 0.0),
+            c("0.5", 0.5),
+            c("1.0", 1.0),
+            c("1.5", 1.5),
+            c("2.0", 2.0),
+            c("2.5", 2.5),
+            c("3.0", 3.0),
+        ],
+        when: When::Now,
+        env: Some("LARP_NIGHT_LIGHT"),
     },
     Setting {
         key: "frame_generation",

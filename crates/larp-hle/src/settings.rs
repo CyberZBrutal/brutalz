@@ -633,6 +633,10 @@ pub fn env_value(s: &Setting, text: &str) -> Option<f64> {
             t if t.eq_ignore_ascii_case("off") => Some(0.0),
             t => t.parse::<f64>().ok().filter(|v| (-2.0..=2.0).contains(v)),
         },
+        Target::NightLight => match text.trim() {
+            t if t.eq_ignore_ascii_case("off") => Some(0.0),
+            t => t.parse::<f64>().ok().filter(|v| (0.0..=f64::from(crate::picture::MOST)).contains(v)),
+        },
         Target::TextureBias => match text.trim() {
             t if t.eq_ignore_ascii_case("auto") => Some(-1.0),
             t => t.parse::<f64>().ok().filter(|v| v.is_finite() && (0.0..=2.0).contains(v)),
@@ -713,7 +717,7 @@ pub fn env_value(s: &Setting, text: &str) -> Option<f64> {
             "2" if s.target == Target::TextureDetail => Some(2.0),
             t => s.choices.iter().find(|c| c.text.eq_ignore_ascii_case(t)).map(|c| c.value),
         },
-        Target::NvapiCvv => match text.trim().to_ascii_lowercase().as_str() {
+        Target::NvapiCvv | Target::Vignette => match text.trim().to_ascii_lowercase().as_str() {
             "0" | "off" | "false" | "no" => Some(0.0),
             "1" | "on" | "true" | "yes" => Some(1.0),
             _ => None,
@@ -862,6 +866,8 @@ fn ours(target: Target, value: Option<f64>) {
         Target::FrameGenerator => larp_gpu::dlssfg::ask_generator(value.map(|v| v as u32)),
         Target::TextureDetail => larp_gpu::cardmem::ask_texture_drop(value.unwrap_or(0.0) as u32),
         Target::VramLimit => larp_gpu::cardmem::ask_percent(value.unwrap_or(0.0).round() as u32),
+        Target::Vignette => crate::picture::set_vignette(value != Some(0.0)),
+        Target::NightLight => crate::picture::set_night(value.unwrap_or(0.0)),
         Target::TextureBias => larp_gpu::sampler::set_upscaler_bias(value.map_or(-1.0, |v| v as f32)),
         Target::HdrTonemap { field } => larp_gpu::tonemap::ask(field, value),
         Target::NvapiCvv => larp_gpu::nvapi::ask(value.is_some_and(|v| v >= 0.5)),
@@ -932,7 +938,7 @@ fn ours_status(target: Target) -> String {
         | Target::NeuralRenderingPasses => {
             larp_gpu::dlss::nr::status()
         }
-        Target::RrScale | Target::RrPreset | Target::VramLimit | Target::TextureBias | Target::Language | Target::FirstPerson | Target::Field { .. } | Target::OutputSize { .. } => String::new(),
+        Target::RrScale | Target::RrPreset | Target::VramLimit | Target::TextureBias | Target::Vignette | Target::NightLight | Target::Language | Target::FirstPerson | Target::Field { .. } | Target::OutputSize { .. } => String::new(),
     }
 }
 
@@ -1571,6 +1577,8 @@ unsafe fn get(block: *const u8, target: Target) -> Option<f64> {
             | Target::TextureDetail
             | Target::VramLimit
             | Target::TextureBias
+            | Target::Vignette
+            | Target::NightLight
             | Target::HdrTonemap { .. }
             | Target::NvapiCvv
             | Target::FirstPerson
@@ -1627,6 +1635,8 @@ unsafe fn put(block: *mut u8, target: Target, v: f64) {
             | Target::TextureDetail
             | Target::VramLimit
             | Target::TextureBias
+            | Target::Vignette
+            | Target::NightLight
             | Target::HdrTonemap { .. }
             | Target::NvapiCvv
             | Target::FirstPerson

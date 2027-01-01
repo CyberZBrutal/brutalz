@@ -433,6 +433,7 @@ pub fn run(
     // SAFETY: the mapped title image; no title thread runs yet.
     unsafe { crate::title_fixes::install(&hash, image.base()) };
     crate::phone_exposure::install(&hash, image.base());
+    crate::picture_values::install(&hash, image.base());
     crate::near_detail::install(&hash, image.base());
     crate::world_light::install(&hash, image.base());
     larp_hle::modules::d3d12x::notices_from(repairs_notice);

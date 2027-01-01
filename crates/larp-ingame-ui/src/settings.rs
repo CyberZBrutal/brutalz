@@ -68,6 +68,8 @@ pub enum SettingId {
     Sharpening,
     TextureDetail,
     MotionBlur,
+    NightLight,
+    Vignette,
     Weather,
     PerfHud,
     Prompts,
@@ -77,7 +79,7 @@ pub enum SettingId {
     PadChord,
 }
 
-pub const SETTING_COUNT: usize = 27;
+pub const SETTING_COUNT: usize = 29;
 
 impl SettingId {
     pub const ALL: [SettingId; SETTING_COUNT] = [
@@ -101,6 +103,8 @@ impl SettingId {
         SettingId::Sharpening,
         SettingId::TextureDetail,
         SettingId::MotionBlur,
+        SettingId::NightLight,
+        SettingId::Vignette,
         SettingId::Weather,
         SettingId::PerfHud,
         SettingId::Prompts,
@@ -480,6 +484,37 @@ pub const CATALOG: [SettingSpec; SETTING_COUNT] = [
         blurb: [
             "Smears fast movement the way a camera would.",
             "Turn it off for a crisper picture in motion.",
+        ],
+    },
+    // brutalz: the title's own exposure at night, and the dark edges of its picture (`larp_hle::picture`).
+    SettingSpec {
+        id: SettingId::NightLight,
+        label: "Night Light",
+        home: Tab::Display,
+        quick: false,
+        advanced: false,
+        when: When::Now,
+        control: Control::Slider,
+        options: &["Off", "+0.5", "+1.0", "+1.5", "+2.0", "+2.5", "+3.0"],
+        default: value::OFF,
+        blurb: [
+            "A brighter night. Lamps and sky keep their shape.",
+            "It comes at dusk and goes at dawn. The day stays the same.",
+        ],
+    },
+    SettingSpec {
+        id: SettingId::Vignette,
+        label: "Vignette",
+        home: Tab::Display,
+        quick: false,
+        advanced: false,
+        when: When::Now,
+        control: Control::Toggle,
+        options: OFF_ON,
+        default: value::ON,
+        blurb: [
+            "The game darkens the edges of the picture, mostly the bottom.",
+            "Off takes that away. Aiming and speed keep theirs.",
         ],
     },
     // brutalz: the weather's fixes, or larp-more-better's varied weather (`LARP_WEATHER`).

@@ -502,3 +502,20 @@ fn with_no_weather_picked_the_launchers_correction_shows() {
     assert!(!weather_unsaid("varied"));
     assert_eq!(kept_text("weather_mode", Some(Some("0".to_owned())), None).as_deref(), Some("off"));
 }
+
+#[test]
+fn night_light_and_vignette_apply_at_once_and_are_kept() {
+    let path = scratch("night").join("settings.ini");
+    let mut s = fresh(path.clone());
+    let boot = boot_from(&s);
+    assert_eq!((boot.known(SettingId::NightLight), boot.known(SettingId::Vignette)), (Some(value::OFF), Some(value::ON)));
+    assert_eq!(change(&mut s, SettingId::NightLight, 3), Ok(Takes::Now));
+    assert_eq!(change(&mut s, SettingId::Vignette, value::OFF), Ok(Takes::Now));
+    let kept = std::fs::read_to_string(&path).unwrap();
+    for line in ["night_light = 1.5", "dark_edges = off"] {
+        assert!(kept.lines().any(|l| l.trim() == line), "{line}");
+    }
+    assert_eq!((crate::picture::night(), crate::picture::no_edges()), (1.5, true));
+    let boot = boot_from(&fresh(path));
+    assert_eq!((boot.known(SettingId::NightLight), boot.known(SettingId::Vignette)), (Some(3), Some(value::OFF)));
+}

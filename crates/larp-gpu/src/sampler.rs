@@ -150,17 +150,18 @@ pub(crate) fn auto_offset_for_scale(scale: f32, second: f32) -> f32 {
 
 pub(crate) fn auto_offset(second: f32) -> f32 {
     let scale = crate::dlss::render_scale();
-    if native_dlss(crate::dlss::effective_upscaler(), scale) {
+    if sharp_dlss(crate::dlss::effective_upscaler(), scale) {
         return 0.0;
     }
     auto_offset_for_scale(scale, second)
 }
 
-/// DLSS at the output's own size takes the title's whole bias: 6 % more fine detail than eased by
-/// [`QUALITY_OFFSET`] and no more flicker (twelve places at 4K, preset K). Below that size, and with
-/// the other upscalers and Ray Reconstruction, `auto` eases it as before.
-fn native_dlss(upscaler: u32, scale: f32) -> bool {
-    upscaler == crate::dlss::DLSS && (0.999..=1.001).contains(&scale)
+/// DLSS from Balanced up to the output's own size takes the title's whole bias. Measured at both ends (twelve places at
+/// 4K, preset K): at Balanced 8 % more fine detail than eased, 1 % more flicker, and the same frame rate, slowest 1 % and
+/// stutters over twelve flights; at the output's size 6 % more detail and no more flicker. Below Balanced, and with the
+/// other upscalers and Ray Reconstruction, `auto` eases it as before.
+fn sharp_dlss(upscaler: u32, scale: f32) -> bool {
+    upscaler == crate::dlss::DLSS && (0.57..=1.001).contains(&scale)
 }
 
 /// Upscaler-marked host sampler slots and their console descriptions, for live rewriting when
@@ -293,11 +294,13 @@ mod tests {
     }
 
     #[test]
-    fn only_dlss_at_the_output_size_takes_the_whole_bias() {
+    fn only_dlss_from_balanced_up_takes_the_whole_bias() {
         use crate::dlss::{DLSS, DLSS_RR, FSR};
-        assert!(super::native_dlss(DLSS, 1.0));
-        for (upscaler, scale) in [(DLSS, 0.77), (DLSS, 2.0 / 3.0), (DLSS, 0.0), (DLSS, f32::NAN), (DLSS_RR, 1.0), (FSR, 1.0), (0, 1.0)] {
-            assert!(!super::native_dlss(upscaler, scale), "{upscaler} {scale}");
+        for scale in [1.0, 0.77, 2.0 / 3.0, 0.58, 2224.0 / 3840.0] {
+            assert!(super::sharp_dlss(DLSS, scale), "{scale}");
+        }
+        for (upscaler, scale) in [(DLSS, 0.5), (DLSS, 1.0 / 3.0), (DLSS, 1.5), (DLSS, 0.0), (DLSS, f32::NAN), (DLSS_RR, 1.0), (FSR, 1.0), (0, 1.0)] {
+            assert!(!super::sharp_dlss(upscaler, scale), "{upscaler} {scale}");
         }
     }
 

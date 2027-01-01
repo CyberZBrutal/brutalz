@@ -75,6 +75,8 @@ const OPTIONS_FILE: u32 = 51;
 const ENV_FILE: u32 = 52;
 const DESKTOP: u32 = 53;
 const INCLUDE_SAVE: u32 = 54;
+/// brutalz: the DLSS 5 files, in Help & Tools.
+const NR_FILES: u32 = 55;
 const MFG: usize = 23;
 const PREWARM: usize = MFG + 1;
 const HEATWAVE: usize = PREWARM + 1;
@@ -1218,6 +1220,9 @@ impl AppState {
             GAME if !self.writable() => bail!("Read only"),
             GAME => self.goto(Setup(1)),
             DEVELOPER if self.developer_hint() => return Ok(Action::DeveloperMode),
+            NR_FILES if self.page == Tools && !frontier::nr_ready(&root) => {
+                return Ok(Action::Dlss5Files(root.join("bin").join("dlss5.ps1")));
+            }
             CLEAN | CONFIRM_CLEAN => self.clean_old(id == CONFIRM_CLEAN)?,
             BROWSE => return Ok(Action::Pick),
             NEXT => match self.page {

@@ -914,6 +914,28 @@ fn dlss5_row_switches_neural_rendering_and_asks_for_its_files() -> Result<()> {
     Ok(())
 }
 
+/// brutalz: Help & Tools downloads the DLSS 5 files, whether DLSS 5 is on or not, until both are there.
+#[test]
+fn help_and_tools_downloads_the_dlss5_files() -> Result<()> {
+    let d = tempfile::tempdir()?;
+    let root = d.path();
+    let mut a = modern(root)?;
+    let spec = OutputSpec::new(1920, 1080, 1);
+    a.goto(Page::Tools);
+    a.paint(spec)?;
+    a.soft_publish();
+    let script = a.root.join("bin").join("dlss5.ps1");
+    assert_eq!(click(&mut a, NR_FILES)?, Action::Dlss5Files(script));
+    for dir in ["bin/dlss", "bin/dlss-nr-compat"] {
+        fs::create_dir_all(root.join(dir))?;
+        fs::write(root.join(dir).join("nvngx_dlssnr.dll"), [])?;
+    }
+    a.paint(spec)?;
+    a.soft_publish();
+    assert!(click(&mut a, NR_FILES).is_err(), "nothing to download any more");
+    Ok(())
+}
+
 #[test]
 fn xess_options_sdk_notice_and_environment() -> Result<()> {
     let d = tempfile::tempdir()?;

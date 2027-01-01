@@ -2,9 +2,30 @@
 
 Base: larp-more-better v0.6.3 (`af6892c`, engine `e605cbd`), unchanged apart from what is listed here.
 
-## brutalz-0.8.6-teste2 (2027-01-01, test build)
+## brutalz-0.8.6 (2027-01-01)
 
-The weather. In this build of the game 36 of the 43 kinds of wet weather have no rain in their data, and some a sunny sky, so
+The picture at night, its edges, the textures, and the weather. The weather and the lamps were first in the test build
+0.8.6-teste2.
+
+Picture and launcher:
+
+- Night Light (F10, Display & HDR, at once): a brighter night, from +0.5 to +3.0 stops, off by default. It is added to the
+  game's own exposure before the tone mapping, so lamps, signs and sky keep their shape and black does not turn grey. It
+  comes between half past six and eight in the evening and goes between four and half past five; the day measured the same
+  with and without. `night_light`, `LARP_NIGHT_LIGHT`.
+- Vignette (F10, Display & HDR, at once): off takes away the dark top, bottom and sides the game lays over its whole picture,
+  by day and by night. On by default, as the game has it. Aiming and speed keep theirs. The launcher's Screen vignette, which
+  left the top and bottom dark, now takes them too. From larpcity/larp by way of Mandy (`CREDITS.md`). `dark_edges`,
+  `LARP_VIGNETTE=0`.
+- Sharper textures with DLSS at Balanced and Quality: they get the whole of the sharpness the game asks for, which was eased
+  before. At Balanced in 4K it is 8% more fine detail over twelve places (1% more flicker), and it cost nothing: 55.6 frames a
+  second with it and 55.5 without on a fast drive, 56.0 and 56.0 over dense streets, the slowest 1% and the stutters alike
+  (three flights each way on each). Performance, FSR, XeSS and Ray Reconstruction stay as they were. Texture sharpness in the
+  classic menu still sets it by hand.
+- `larp-launcher.exe` downloads the DLSS 5 files: Help & Tools, DLSS 5 files. It says whether they are installed. Before, it
+  only offered them when DLSS 5 was switched on, and the button was in `launcher.cmd`.
+
+Weather and lamps. In this build of the game 36 of the 43 kinds of wet weather have no rain in their data, and some a sunny sky, so
 a rainy day could pass under the sun (Rockstar mended its weather in later versions). The stuck season and the weather locks
 that missions leave behind were mended here already.
 
@@ -25,8 +46,14 @@ that missions leave behind were mended here already.
 
 There is no tornado: none of the game's 168 weathers is one.
 
-Speed: the build before this one, teste1, drew 47.5 frames a second where 0.8.5 drew 47.8, over seven flights each, with the
-slowest 1% alike (38.4). This one was not flown against 0.8.5 in turns, and no build was measured while it rains.
+Speed, in two steps, at 4K with DLSS Balanced and no frame generation. Over dense streets a test build with the rain and the
+varied weather drew 47.5 frames a second where 0.8.5 drew 47.8, seven flights each, with the slowest 1% alike (38.4). On a
+fast drive this release, with Night Light at +2.0 and the vignette off, drew 55.2 over three flights where 0.8.6-teste2 drew
+55.6 over four; the slowest 1% alike (42.3 and 42.4), and no more stutters. It was not flown against 0.8.5 in turns, and
+nothing was measured while it rains.
+
+Sharpening (F10) at 0.2 adds 10% more fine detail on top of the sharper textures, for 8% more flicker and 0.7 of a frame a
+second; at 0.4 dark asphalt gets a grid that is not in the game. It stays off by default.
 
 ## brutalz-0.8.5 (2026-12-31)
 

@@ -147,6 +147,7 @@ ideas among them. Each is written only where the title's code is the one expecte
 | 38 places where the title's own code crashes, answered | Mandy `01b160811` (`title_faults.rs`) | `crates/larp-loader/src/title_faults.rs` |
 | Small water at the console's speed at any frame rate | Xiaohu 4.2.0 (larpxiaohu `2cd9da2`) by way of Mandy `01b160811` | `apps/larp/src/title_fixes.rs` |
 | Phone photos without the flash on them; sun shadows of things just made; trees that stay until their stand-in; more than 255 doors in sight; "no model"; room for named things | Mandy `01b160811` | `apps/larp/src/title_fixes.rs` |
+| The picture without its dark edges | larpcity/larp `e04f8f0a1` (`screenfx.rs`, by lysergia25) by way of Mandy `2881a7943` (`dark_edges.rs`) | `apps/larp/src/picture_values.rs` |
 | Exposure eases as the phone comes out | Mandy `01b160811` | `apps/larp/src/phone_exposure.rs` |
 | Small things near the player hold still | Mandy `01b160811` | `apps/larp/src/near_detail.rs` |
 | Indirect light kept through a change of DLSS mode | Mandy `01b160811` | `apps/larp/src/world_light.rs` |
