@@ -115,6 +115,12 @@ From recompdev/tequila v1.0.0 (GPL-3.0-or-later), its Classic engine, ported by 
 | Precise short sleeps while loading (off here) | recompdev/tequila v1.0.0 | `crates/larp-hle/src/modules/waits.rs` |
 | Parachute task without its object | recompdev/tequila v1.0.0 | `crates/larp-loader/src/parachute_guard.rs` |
 
+## Small processors
+
+| Change | From | Where |
+|---|---|---|
+| The game's world loader kept on time on up to 12 logical processors | Coroq 1.6.0 (`a56ff042`, `world_loader.rs`, `rounds.rs`), GPL-3.0-or-later | `apps/larp/src/world_loader.rs` |
+
 ## Image fixes from PengVIn, Coroq and larp-more-better
 
 Found missing by photographing the same twelve places in each port, 2026-12-30.

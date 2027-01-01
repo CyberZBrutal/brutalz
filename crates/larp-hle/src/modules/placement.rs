@@ -666,7 +666,8 @@ fn hybrid_tier_for_title_rva(rva: Option<usize>) -> HybridTier {
 }
 
 /// The processors the title's threads share: with `LARP_CORES=fast` those they are bound to.
-fn title_processors() -> u32 {
+/// The logical processors the title's threads may run on.
+pub fn title_processors() -> u32 {
     let process = host!("kernel32.dll", "GetCurrentProcess": extern "system" fn() -> *mut c_void)();
     let get = host!("kernel32.dll", "GetProcessAffinityMask": extern "system" fn(*mut c_void, *mut usize, *mut usize) -> i32);
     let (mut allowed, mut system) = (0usize, 0usize);
@@ -1509,7 +1510,7 @@ mod dpc_shield_tests {
             ("5900X / 7900X / 9900X", 6, 2, 0, 6, 32, 0, 8),
             ("7900X3D / 9900X3D", 6, 2, 0, 6, 96, 0, 8),
             ("7950X3D / 9950X3D", 8, 2, 0, 8, 96, 0x0000_ffff, 8),
-            ("5600X / 7600X / 12400F", 6, 2, 0, 0, 32, 0, 5),
+            ("5600X / 7600X / 12400F", 6, 2, 0, 0, 32, 0, 6),
         ];
         for (name, first, smt, e_cores, second, l3, hard_mask, workers) in cases {
             let first_lps = first * smt;

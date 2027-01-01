@@ -234,8 +234,8 @@ fn workers(h: &Host, auto: &str) -> usize {
         8
     } else {
         match h.logical {
-            0..=12 => 5,
-            13..=15 => 6,
+            0..=9 => 5,
+            10..=15 => 6,
             _ => 8,
         }
     }
@@ -867,7 +867,7 @@ fn option_domains_and_overrides() -> Result<()> {
     let (got, warnings) = scoped_env(d.path(), &l, &Map::new(), &Map::new(), &env, &h)?;
     assert_eq!(got["LARP_FRAME_RATE"], "165");
     assert_eq!(got["OTHER"], "x=y");
-    assert_eq!(got["LARP_SUBRENDER_WORKERS"], "5");
+    assert_eq!(got["LARP_SUBRENDER_WORKERS"], "6");
     assert_eq!(got["LARP_UNKNOWN"], "works");
     assert_eq!(got["LARP_TABLE_MEMO"], "9");
     assert_eq!(got["LARP_RT_OWN_COMPACTION"], "0");

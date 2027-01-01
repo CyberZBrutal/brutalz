@@ -1486,6 +1486,7 @@ unsafe fn lpt_eval_phase(phase: usize, base: usize, use_ema: bool, weigh_blocked
 /// at the tail of FIFO. Keeps at least 2 of 8 workers draining strict FIFO (`ACTIVE_DYN_HOISTED < 6`)
 /// and never swaps across a NULL wave sentinel.
 extern "system" fn lpt_worker_lock_and_pick(mutex: usize) -> usize {
+    crate::world_loader::look();
     let base = LPT_BASE.load(Ordering::Relaxed);
     // SAFETY: `base + 0x4e9b640` is the queue mutex lock function.
     let lock_fn: extern "system" fn(usize) -> usize = unsafe { std::mem::transmute(base + 0x4E9_B640) };
@@ -3767,11 +3768,11 @@ mod worker_cap_tests {
 
     #[test]
     fn direct_start_scales_with_logical_processors_and_respects_cap() {
-        assert_eq!(worker_count(None, None, 8, Some(12)), 5);
-        assert_eq!(worker_count(None, None, 8, Some(13)), 6);
+        assert_eq!(worker_count(None, None, 8, Some(9)), 5);
+        assert_eq!(worker_count(None, None, 8, Some(12)), 6);
         assert_eq!(worker_count(None, None, 8, Some(16)), 8);
         assert_eq!(worker_count(None, None, 6, Some(16)), 6);
-        assert_eq!(worker_count(None, Some(7), 8, Some(12)), 5);
+        assert_eq!(worker_count(None, Some(7), 8, Some(12)), 6);
         assert_eq!(worker_count(None, Some(3), 8, Some(12)), 3);
         assert_eq!(worker_count(None, None, 8, None), 8);
     }

@@ -1110,11 +1110,12 @@ $env:LARP_HELD_LATELY_64 = '1'
 $env:LARP_SINGLE_READ_STAND = '1'
 $env:LARP_XMA_SIMD = '1'
 # Subrender worker scaling: keep 8 workers when 16+ logical processors are available,
-# while <= 12 logical threads (e.g., 6-core i5-12400F / Ryzen 5 5500) stay at the title's built-in
-# 5 workers (and 13-15 threads at 6) so recording threads do not starve audio threads.
+# 6 from 10 to 15 (e.g., 6-core i5-12400F / Ryzen 5 5500), and the title's built-in 5 below.
+# Six need the title's world loader kept on time (LARP_WORLD_LOADER_PRIORITY): without it the
+# frame is drawn with less in it. Seven and eight there only add stutters.
 function Resolve-SubrenderWorkers([int]$logicalProcessors, [string]$threadsAuto) {
     if ($threadsAuto -eq 'off') { return '8' }
-    if ($logicalProcessors -le 12) { return '5' }
+    if ($logicalProcessors -lt 10) { return '5' }
     if ($logicalProcessors -lt 16) { return '6' }
     return '8'
 }

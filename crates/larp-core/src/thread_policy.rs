@@ -419,8 +419,8 @@ impl HybridTopology {
 #[must_use]
 pub fn recommended_subrender_workers(logical_processors: usize) -> usize {
     match logical_processors {
-        0..=12 => 5,
-        13..=15 => 6,
+        0..=9 => 5,
+        10..=15 => 6,
         _ => 8,
     }
 }

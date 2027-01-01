@@ -2,6 +2,25 @@
 
 Base: larp-more-better v0.6.3 (`af6892c`, engine `e605cbd`), unchanged apart from what is listed here.
 
+## brutalz-0.8.7-teste1 (2027-01-01, test build)
+
+For processors of up to 12 threads, such as the i5-12400F. On larger ones nothing changes.
+
+- The game's thread that brings models and textures in is kept on time: once it is late by a frame of the console's it has
+  the priority of the others until it has caught up (from Coroq 1.6.0; `CREDITS.md`). `LARP_WORLD_LOADER_PRIORITY=off`
+  leaves it as it was.
+- With that, processors of 10 to 15 threads record the frame on 6 threads (those of up to 12 had 5). Without it a sixth
+  gave more frames by drawing 10% less of the scene.
+
+Measured against 0.8.6 on an i9-14900K held to six cores, at 1080p, DLSS Balanced, Ray Reconstruction, no frame generation,
+with as much drawn in each frame. Fast drive, three flights against two of 0.8.6: 44.5 to 47.2 frames a second, the slowest
+1% from 30.9 to 34.9, stutters from 115 to 35 a minute. Dense streets, four against three: 42.4 to 44.1, 31.0 to 32.9, and
+113 to 94 stutters, where single flights overlap. No gap in the sound in any. An i5's own cores are slower and its cache
+smaller: not measured.
+
+On the whole i9-14900K, where nothing of this turns on, it is level with 0.8.6 (4K, DLSS Balanced): 54.1 frames a second against
+54.0 in dense streets, 53.7 against 53.6 on the fast drive.
+
 ## brutalz-0.8.6 (2027-01-01)
 
 The picture at night, its edges, the textures, and the weather. The weather and the lamps were first in the test build

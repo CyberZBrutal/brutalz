@@ -436,6 +436,7 @@ pub fn run(
     crate::picture_values::install(&hash, image.base());
     crate::near_detail::install(&hash, image.base());
     crate::world_light::install(&hash, image.base());
+    crate::world_loader::install(&hash, image.base());
     larp_hle::modules::d3d12x::notices_from(repairs_notice);
     crate::script_rate::install(&hash, image.base());
     crate::light_cache::install(&hash, image.base());

@@ -58,6 +58,7 @@ mod vehfree;
 mod vehlock;
 mod weather;
 mod world_light;
+mod world_loader;
 mod ziplogs;
 
 use std::path::PathBuf;

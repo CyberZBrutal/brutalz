@@ -1868,7 +1868,7 @@ try {
 
     Test-Case 'Resolve-SubrenderWorkers protects 6-core CPUs and keeps 8 workers on 16T+' {
         . (Get-TestFunction $launch 'Resolve-SubrenderWorkers')
-        foreach ($pair in @(@(0, '5'), @(6, '5'), @(8, '5'), @(12, '5'), @(13, '6'), @(15, '6'), @(16, '8'), @(24, '8'), @(32, '8'))) {
+        foreach ($pair in @(@(0, '5'), @(6, '5'), @(8, '5'), @(9, '5'), @(10, '6'), @(12, '6'), @(13, '6'), @(15, '6'), @(16, '8'), @(24, '8'), @(32, '8'))) {
             Assert-Equal $pair[1] (Resolve-SubrenderWorkers $pair[0] 'on')
         }
         Assert-Equal '8' (Resolve-SubrenderWorkers 12 'off')
@@ -1888,7 +1888,7 @@ try {
             [Environment]::SetEnvironmentVariable('LARP_RECORDER_WORKERS', $null)
             $environmentOverrides = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
             foreach ($case in @(
-                @{ ThreadsAuto = 'on'; Logical = 12; Workers = '5' },
+                @{ ThreadsAuto = 'on'; Logical = 12; Workers = '6' },
                 @{ ThreadsAuto = 'on'; Logical = 14; Workers = '6' },
                 @{ ThreadsAuto = 'on'; Logical = 20; Workers = '8' },
                 @{ ThreadsAuto = 'off'; Logical = 12; Workers = '8' }
@@ -3253,7 +3253,7 @@ try {
                 Assert-Equal $expectedMi (Resolve-MimallocPurgeDelay $ram '')
                 Assert-Equal '50' (Resolve-MimallocPurgeDelay $ram '50')
                 foreach ($cores in $corePoints) {
-                    $expectedWorkers = if ($cores -le 12) { '5' } elseif ($cores -lt 16) { '6' } else { '8' }
+                    $expectedWorkers = if ($cores -lt 10) { '5' } elseif ($cores -lt 16) { '6' } else { '8' }
                     Assert-Equal $expectedWorkers (Resolve-SubrenderWorkers $cores 'on')
                 }
             }
@@ -3277,7 +3277,7 @@ try {
             @{ Model = '5800X / 9800X3D / 9850X3D'; LPs = 16; Workers = '8' },
             @{ Model = '5900X / 7900X3D'; LPs = 24; Workers = '8' },
             @{ Model = '9950X3D'; LPs = 32; Workers = '8' },
-            @{ Model = '5600X / 12400F'; LPs = 12; Workers = '5' }
+            @{ Model = '5600X / 12400F'; LPs = 12; Workers = '6' }
         )) {
             Assert-Equal "$($cpu.Model) $($cpu.Workers)" "$($cpu.Model) $(Resolve-SubrenderWorkers $cpu.LPs 'on')"
             Assert-Equal '8' (Resolve-SubrenderWorkers $cpu.LPs 'off')
